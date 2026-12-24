@@ -150,7 +150,10 @@ export function createParcelRecordHandlers(
         };
         if (fileJson.ok && fileJson.result?.file_path) {
           const url = `https://api.telegram.org/file/bot${ocrDeps.botToken}/${fileJson.result.file_path}`;
-          const ocr = await ocrDeps.parcelOcr.extractFromPhotoUrl(url);
+          const imgRes = await fetch(url);
+          const imgBuf = Buffer.from(await imgRes.arrayBuffer());
+          const dataUrl = `data:image/jpeg;base64,${imgBuf.toString('base64')}`;
+          const ocr = await ocrDeps.parcelOcr.extractFromPhotoUrl(dataUrl);
           if (ocr.visibleAmount && /^\d+(\.\d{1,2})?$/.test(ocr.visibleAmount.replace(/[,_\s]/g, ''))) {
             state.ocrAmount = ocr.visibleAmount.replace(/[,_\s]/g, '');
           }
@@ -277,7 +280,10 @@ export function createParcelRecordHandlers(
         };
         if (fileJson.ok && fileJson.result?.file_path) {
           const url = `https://api.telegram.org/file/bot${ocrDeps.botToken}/${fileJson.result.file_path}`;
-          const ocr = await ocrDeps.parcelOcr.extractFromPhotoUrl(url);
+          const imgRes = await fetch(url);
+          const imgBuf = Buffer.from(await imgRes.arrayBuffer());
+          const dataUrl = `data:image/jpeg;base64,${imgBuf.toString('base64')}`;
+          const ocr = await ocrDeps.parcelOcr.extractFromPhotoUrl(dataUrl);
           if (ocr.visibleAmount && /^\d+(\.\d{1,2})?$/.test(ocr.visibleAmount.replace(/[,_\s]/g, ''))) {
             state.ocrAmount = ocr.visibleAmount.replace(/[,_\s]/g, '');
           }
