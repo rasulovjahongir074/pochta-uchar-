@@ -396,6 +396,7 @@ model ClickTransaction {
   status           ClickStatus     @default(PENDING)
   isReconciled     Boolean         @default(false)
   reconciledAt     DateTime?
+  receiptFileId    String?
   note             String?
   occurredAt       DateTime        @default(now())
   createdAt        DateTime        @default(now())

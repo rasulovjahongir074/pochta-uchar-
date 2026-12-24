@@ -45,9 +45,10 @@ async function bootstrap(): Promise<void> {
 
   const parcelRepo = new PrismaParcelRepository(prisma);
   const expenseRepo = new PrismaExpenseRepository(prisma);
+  const paymentRepo = new PrismaPaymentRepository(prisma);
   const userService = new UserService(new PrismaUserRepository(prisma));
   const cashService = new CashService(new PrismaCashRepository(prisma));
-  const paymentService = new PaymentService(new PrismaPaymentRepository(prisma));
+  const paymentService = new PaymentService(paymentRepo);
   const expenseService = new ExpenseService(expenseRepo);
   const dailyClosingRepo = new PrismaDailyClosingRepository(prisma);
   const dailyClosingService = new DailyClosingService(
@@ -138,6 +139,7 @@ async function bootstrap(): Promise<void> {
     cashService,
     expenseService,
     expenseRepo,
+    paymentRepo,
     dailyClosingService,
     dailyClosingRepo,
     financeAi,

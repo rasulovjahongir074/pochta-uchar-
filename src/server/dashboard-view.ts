@@ -251,10 +251,17 @@ export function renderDashboardPage(branchName: string): string {
           <div class="stat"><div class="label">⚠️ Takroriy ID urinishlari</div><div class="val">\${z.duplicateAttempts.length} ta</div></div>
         </div>
         <div class="card">
-          <h2>📦 Zakaslar ro‘yxati (Bugun)</h2>
+          <h2>📦 Zakaslar ro‘yxati (Tanlangan kun)</h2>
           <table>
             <tr><th>Zakas ID</th><th>Xodim</th><th>Summa</th><th>Usul</th><th>Izoh</th><th>Rasm</th></tr>
             \${z.records.map(rec => \`<tr><td><b>\${rec.parcelCode}</b></td><td>\${rec.employeeName || ''}</td><td>\${fmt(rec.amountReceived)}</td><td>\${rec.paymentMethod}</td><td>\${rec.notes || '—'}</td><td><button class="btn" onclick="openPhoto('\${rec.photoFileId}')">🖼 Ko‘rish</button></td></tr>\`).join('')}
+          </table>
+        </div>
+        <div class="card">
+          <h2>💳 Click to‘lovlari va Cheklar (Tanlangan kun)</h2>
+          <table>
+            <tr><th>Summa</th><th>Holat</th><th>Izoh</th><th>Click cheki</th></tr>
+            \${(d.clickTxs || []).map(c => \`<tr><td><b>\${fmt(c.amount)}</b></td><td>\${c.status}</td><td>\${c.note || '—'}</td><td>\${c.receiptFileId ? \`<button class="btn" onclick="openPhoto('\${c.receiptFileId}')">🖼 Click cheki</button>\` : '<span class="badge b-yellow">Yuklanmagan</span>'}</td></tr>\`).join('')}
           </table>
         </div>\`;
 

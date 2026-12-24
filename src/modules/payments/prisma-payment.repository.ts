@@ -276,4 +276,26 @@ export class PrismaPaymentRepository implements PaymentRepository {
       },
     });
   }
+
+  async attachClickReceipt(
+    paymentId: string,
+    receiptFileId: string
+  ): Promise<ClickTransactionDTO> {
+    return this.prisma.clickTransaction.update({
+      where: { paymentId },
+      data: { receiptFileId },
+    });
+  }
+
+  async listClickWithoutReceipt(branchId: string): Promise<ClickTransactionDTO[]> {
+    return this.prisma.clickTransaction.findMany({
+      where: {
+        branchId,
+        receiptFileId: null,
+        status: { not: ClickStatus.CANCELLED },
+      },
+      orderBy: { occurredAt: 'desc' },
+      take: 15,
+    });
+  }
 }

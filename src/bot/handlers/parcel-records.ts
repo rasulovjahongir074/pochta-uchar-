@@ -271,8 +271,17 @@ export function createParcelRecordHandlers(
             `⚡ *Tezkor zakas saqlandi!*\n` +
               `• ID: \`${record.parcelCode}\`\n` +
               `• Summa: ${formatUzs(record.amountReceived)} (${record.paymentMethod})` +
-              cashLine,
-            { parse_mode: 'Markdown' }
+              cashLine +
+              (record.paymentMethod === 'CLICK' && record.paymentId
+                ? '\n_Navbat bo‘lsa keyinroq **💰 To‘lovlar → 📸 Rasmi yo‘q Click to‘lovlar** orqali yuklang._'
+                : ''),
+            {
+              parse_mode: 'Markdown',
+              reply_markup:
+                record.paymentMethod === 'CLICK' && record.paymentId
+                  ? new InlineKeyboard().text('📸 Click cheki rasmini yuklash', `clk_photo:${record.paymentId}`)
+                  : undefined,
+            }
           );
           return;
         } catch (err) {
@@ -502,7 +511,13 @@ export function createParcelRecordHandlers(
           `• To‘lov turi: ${record.paymentMethod}\n` +
           `• Xodim: ${user.fullName}` +
           cashLine,
-        { parse_mode: 'Markdown' }
+        {
+          parse_mode: 'Markdown',
+          reply_markup:
+            record.paymentMethod === 'CLICK' && record.paymentId
+              ? new InlineKeyboard().text('📸 Click cheki rasmini yuklash', `clk_photo:${record.paymentId}`)
+              : undefined,
+        }
       );
     } catch (err) {
       zakasWizardMap.delete(ctx.from.id);
@@ -702,7 +717,13 @@ export function createParcelRecordHandlers(
             `• Izoh: ${record.notes ?? '—'}\n` +
             `• Xodim: ${user.fullName}` +
             cashLine,
-          { parse_mode: 'Markdown' }
+          {
+            parse_mode: 'Markdown',
+            reply_markup:
+              record.paymentMethod === 'CLICK' && record.paymentId
+                ? new InlineKeyboard().text('📸 Click cheki rasmini yuklash', `clk_photo:${record.paymentId}`)
+                : undefined,
+          }
         );
       } catch (err) {
         zakasWizardMap.delete(ctx.from.id);

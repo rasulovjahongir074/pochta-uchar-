@@ -12,6 +12,7 @@ export type PendingActionType =
   | 'CASH_OPENING_BALANCE'
   | 'CASH_MANUAL_INFLOW'
   | 'CLICK_RECONCILE'
+  | 'CLICK_RECEIPT_UPLOAD'
   | 'ADMIN_ADD_EMPLOYEE'
   | 'ADMIN_ADD_ADMIN'
   | 'CUSTOMER_SEARCH_PHONE'
@@ -25,6 +26,7 @@ export interface PendingStep {
   action: PendingActionType;
   cashAccountId?: string;
   toAccountId?: string;
+  paymentId?: string;
   createdAt: number;
 }
 

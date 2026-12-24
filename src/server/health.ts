@@ -6,6 +6,7 @@ import { ParcelRecordService } from '../modules/parcel-records/parcel-record.ser
 import { UserService } from '../modules/users/user.service';
 import { CashService } from '../modules/cash/cash.service';
 import { ExpenseRepository, ExpenseService } from '../modules/expenses/expense.service';
+import { PaymentRepository } from '../modules/payments/payment.service';
 import { DailyClosingRepository, DailyClosingService } from '../accounting/closing/daily-closing.service';
 import { FinanceAiService } from '../ai/finance/finance-ai.service';
 import { DirectorAiService } from '../ai/director/director-ai.service';
@@ -35,6 +36,7 @@ export interface AppServerDeps extends HealthCheckDeps {
   cashService: CashService;
   expenseService: ExpenseService;
   expenseRepo: ExpenseRepository;
+  paymentRepo?: PaymentRepository;
   dailyClosingService: DailyClosingService;
   dailyClosingRepo: DailyClosingRepository;
   financeAi?: FinanceAiService;
@@ -196,7 +198,7 @@ export function createAppServer(deps: AppServerDeps): Server {
               : new Date(targetDate.getTime() - 30 * 24 * 60 * 60 * 1000);
           const expenseTo = period === 'DAILY' ? dayEnd : targetDate;
 
-          const [report, zakasReport, expenses, closings, employees] = await Promise.all([
+          const [report, zakasReport, expenses, closings, employees, clickTxs] = await Promise.all([
             deps.reportService.generateReport(adminActor, period, targetDate),
             deps.parcelRecordService.getAdminReport(adminActor, targetDate),
             deps.expenseRepo.listBranchExpenses(adminActor.branchId, {
@@ -205,9 +207,15 @@ export function createAppServer(deps: AppServerDeps): Server {
             }),
             deps.dailyClosingRepo.listByBranchAndDate(adminActor.branchId, dayStart),
             deps.userService.listBranchUsers(adminActor),
+            deps.paymentRepo
+              ? deps.paymentRepo.listClickTransactions(adminActor.branchId, {
+                  from: dayStart,
+                  to: dayEnd,
+                })
+              : Promise.resolve([]),
           ]);
 
-          sendJson(res, 200, { report, zakasReport, expenses, closings, employees });
+          sendJson(res, 200, { report, zakasReport, expenses, closings, employees, clickTxs });
           return;
         }
 

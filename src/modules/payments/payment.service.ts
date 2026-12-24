@@ -60,6 +60,7 @@ export interface ClickTransactionDTO {
   status: ClickStatus;
   isReconciled: boolean;
   reconciledAt: Date | null;
+  receiptFileId?: string | null;
   note: string | null;
   occurredAt: Date;
 }
@@ -118,6 +119,8 @@ export interface PaymentRepository {
     status: ClickStatus,
     note?: string
   ): Promise<ClickTransactionDTO>;
+  attachClickReceipt?(paymentId: string, receiptFileId: string): Promise<ClickTransactionDTO>;
+  listClickWithoutReceipt?(branchId: string): Promise<ClickTransactionDTO[]>;
 }
 
 export class PaymentService {
@@ -268,5 +271,34 @@ export class PaymentService {
       throw new Error('FORBIDDEN: Click operatsiyalarini faqat administrator tasdiqlay oladi.');
     }
     return this.repo.reconcileClickTransaction(clickTxId, status, note);
+  }
+
+  async attachClickReceipt(
+    actor: AuthUser,
+    paymentId: string,
+    receiptFileId: string
+  ): Promise<ClickTransactionDTO> {
+    const cleanFileId = receiptFileId.trim();
+    if (!cleanFileId) {
+      throw new Error('INVALID_INPUT: Click cheki rasmi bo‘sh bo‘lishi mumkin emas.');
+    }
+    const payment = await this.repo.findById(paymentId);
+    if (!payment || payment.branchId !== actor.branchId) {
+      throw new Error('NOT_FOUND: Click to‘lovi topilmadi.');
+    }
+    if (payment.method !== 'CLICK') {
+      throw new Error('INVALID_OPERATION: Bu to‘lov Click orqali emas.');
+    }
+    if (!this.repo.attachClickReceipt) {
+      throw new Error('NOT_IMPLEMENTED: attachClickReceipt qo‘llab-quvvatlanmaydi.');
+    }
+    return this.repo.attachClickReceipt(paymentId, cleanFileId);
+  }
+
+  async listClickWithoutReceipt(actor: AuthUser): Promise<ClickTransactionDTO[]> {
+    if (!this.repo.listClickWithoutReceipt) {
+      return [];
+    }
+    return this.repo.listClickWithoutReceipt(actor.branchId);
   }
 }

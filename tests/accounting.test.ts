@@ -332,6 +332,14 @@ function makeInMemoryAccountingStore() {
       if (note) c.note = note;
       return c;
     },
+    async attachClickReceipt(paymentId, receiptFileId) {
+      const c = clickTxs.find((x) => x.paymentId === paymentId)!;
+      c.receiptFileId = receiptFileId;
+      return c;
+    },
+    async listClickWithoutReceipt(branchId) {
+      return clickTxs.filter((c) => c.branchId === branchId && !c.receiptFileId);
+    },
   };
 
   return { cashRepo, paymentRepo, cashTxs, clickTxs };
@@ -375,6 +383,28 @@ describe('Core Accounting: Cash, Click, COD separation, Transfers & Refunds', ()
     const summary = await cashService.getAccountBalanceSummary(emp1, 'acc-emp1');
     expect(summary.balance.openingBalance.toFixed(2)).toBe('100000.00');
     expect(summary.balance.expectedBalance.toFixed(2)).toBe('100000.00');
+  });
+
+  it('attaches Click receipt photo later without blocking initial Click payment', async () => {
+    const { paymentRepo } = makeInMemoryAccountingStore();
+    const paymentService = new PaymentService(paymentRepo);
+
+    const p = await paymentService.recordPayment(emp1, {
+      amount: '75000',
+      method: 'CLICK',
+      category: 'PARCEL_COD',
+      note: 'Zakas #ZK-77',
+    });
+
+    let missing = await paymentService.listClickWithoutReceipt(emp1);
+    expect(missing).toHaveLength(1);
+    expect(missing[0]!.paymentId).toBe(p.id);
+
+    const updated = await paymentService.attachClickReceipt(emp1, p.id, 'click-photo-file-id');
+    expect(updated.receiptFileId).toBe('click-photo-file-id');
+
+    missing = await paymentService.listClickWithoutReceipt(emp1);
+    expect(missing).toHaveLength(0);
   });
 
   it('3: separates PARCEL_COD from branch service income', () => {

@@ -111,7 +111,9 @@ export function createAccountingHandlers(deps: AccountingHandlerDeps): Composer<
       .text('💳 Click — Posilka (COD)', 'pay:PAYMENT_CLICK_COD')
       .row()
       .text('💳 Click — Yetkazib berish', 'pay:PAYMENT_CLICK_DELIVERY')
-      .text('💳 Click — Xizmat haqi', 'pay:PAYMENT_CLICK_SERVICE');
+      .text('💳 Click — Xizmat haqi', 'pay:PAYMENT_CLICK_SERVICE')
+      .row()
+      .text('📸 Rasmi yo‘q Click to‘lovlar', 'clk_missing_photos');
 
     if (user.role === 'ADMIN') {
       kb.row().text('🔄 Click hisoboti bilan solishtirish', 'pay:CLICK_RECONCILE');
@@ -145,6 +147,38 @@ export function createAccountingHandlers(deps: AccountingHandlerDeps): Composer<
     }
     await ctx.reply(
       'Summa va izohni kiriting (masalan: `85000 Posilka #123`):\nBekor qilish uchun /cancel yuboring.',
+      { parse_mode: 'Markdown' }
+    );
+  });
+
+  composer.callbackQuery('clk_missing_photos', async (ctx) => {
+    await ctx.answerCallbackQuery();
+    const missing = await deps.paymentService.listClickWithoutReceipt(ctx.authUser!);
+    if (missing.length === 0) {
+      await ctx.reply('✅ Barcha Click to‘lovlariga chek rasmi yuklangan!');
+      return;
+    }
+
+    const kb = new InlineKeyboard();
+    for (const m of missing) {
+      if (!m.paymentId) continue;
+      const label = `📸 ${formatUzs(m.amount)}${m.note ? ` (${m.note.slice(0, 18)})` : ''}`;
+      kb.text(label, `clk_photo:${m.paymentId}`).row();
+    }
+
+    await ctx.reply(
+      `📸 *Rasmi yuklanmagan Click to‘lovlar (${missing.length} ta):*\n` +
+        `Qaysi biriga rasm yuklamoqchisiz, tanlang:`,
+      { parse_mode: 'Markdown', reply_markup: kb }
+    );
+  });
+
+  composer.callbackQuery(/^clk_photo:(.+)$/, async (ctx) => {
+    const paymentId = ctx.match[1]!;
+    setPendingStep(ctx.from.id, { action: 'CLICK_RECEIPT_UPLOAD', paymentId });
+    await ctx.answerCallbackQuery();
+    await ctx.reply(
+      '📸 Click to‘lov cheki (skrinshot) rasmini yuboring:\n_(Bekor qilish: /cancel)_',
       { parse_mode: 'Markdown' }
     );
   });
@@ -185,18 +219,43 @@ export function createAccountingHandlers(deps: AccountingHandlerDeps): Composer<
     );
   });
 
-  // Handle photo with caption for expense receipt attachment
+  // Handle photo with caption for expense receipt attachment OR Click receipt screenshot
   composer.on('message:photo', async (ctx, next) => {
     const step = getPendingStep(ctx.from.id);
-    if (!step || (step.action !== 'EXPENSE_BRANCH_CASH' && step.action !== 'EXPENSE_PERSONAL')) {
+    if (!step) {
+      await next();
+      return;
+    }
+
+    const photos = ctx.message.photo;
+    const bestPhoto = photos[photos.length - 1];
+
+    if (step.action === 'CLICK_RECEIPT_UPLOAD' && step.paymentId) {
+      if (!bestPhoto) {
+        await ctx.reply('Rasmni o‘qib bo‘lmadi. Qayta yuboring.');
+        return;
+      }
+      try {
+        await deps.paymentService.attachClickReceipt(
+          ctx.authUser!,
+          step.paymentId,
+          bestPhoto.file_id
+        );
+        clearPendingStep(ctx.from.id);
+        await ctx.reply('✅ Click to‘lov cheki rasmi saqlandi!');
+      } catch (err) {
+        await ctx.reply(formatErrorForUser(err));
+      }
+      return;
+    }
+
+    if (step.action !== 'EXPENSE_BRANCH_CASH' && step.action !== 'EXPENSE_PERSONAL') {
       await next();
       return;
     }
 
     const user = ctx.authUser!;
     const caption = ctx.message.caption?.trim() ?? '';
-    const photos = ctx.message.photo;
-    const bestPhoto = photos[photos.length - 1];
 
     if (!caption) {
       await ctx.reply(
@@ -391,7 +450,17 @@ export function createAccountingHandlers(deps: AccountingHandlerDeps): Composer<
           }
         }
         await ctx.reply(
-          `✅ To‘lov saqlandi!\n• Summa: ${formatUzs(payment.amount)}\n• Usul: ${payment.method}\n• Kategoriya: ${payment.category}${cashLine}`
+          `✅ To‘lov saqlandi!\n• Summa: ${formatUzs(payment.amount)}\n• Usul: ${payment.method}\n• Kategoriya: ${payment.category}${cashLine}` +
+            (payment.method === 'CLICK'
+              ? '\n\n_Navbat bo‘lsa keyinroq **💰 To‘lovlar → 📸 Rasmi yo‘q Click to‘lovlar** orqali yuklashingiz mumkin._'
+              : ''),
+          {
+            parse_mode: 'Markdown',
+            reply_markup:
+              payment.method === 'CLICK'
+                ? new InlineKeyboard().text('📸 Click cheki rasmini yuklash', `clk_photo:${payment.id}`)
+                : undefined,
+          }
         );
         return;
       }
