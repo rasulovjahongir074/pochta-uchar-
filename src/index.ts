@@ -1,0 +1,159 @@
+import { getEnv } from './config/env';
+import { getLogger } from './utils/logger';
+import { checkDatabaseHealth, disconnectPrisma, getPrismaClient } from './database/prisma';
+import { PrismaUserRepository } from './modules/users/prisma-user.repository';
+import { UserService } from './modules/users/user.service';
+import { PrismaCashRepository } from './modules/cash/prisma-cash.repository';
+import { CashService } from './modules/cash/cash.service';
+import { PrismaPaymentRepository } from './modules/payments/prisma-payment.repository';
+import { PaymentService } from './modules/payments/payment.service';
+import { PrismaExpenseRepository } from './modules/expenses/prisma-expense.repository';
+import { ExpenseService } from './modules/expenses/expense.service';
+import { PrismaDailyClosingRepository } from './accounting/closing/prisma-daily-closing.repository';
+import { DailyClosingService } from './accounting/closing/daily-closing.service';
+import { PrismaCustomerRepository } from './modules/customers/prisma-customer.repository';
+import { CustomerService } from './modules/customers/customer.service';
+import { PrismaParcelRepository } from './modules/parcels/prisma-parcel.repository';
+import { ParcelService } from './modules/parcels/parcel.service';
+import { PrismaParcelRecordRepository } from './modules/parcel-records/prisma-parcel-record.repository';
+import { ParcelRecordService } from './modules/parcel-records/parcel-record.service';
+import { AuditService } from './modules/users/audit.service';
+import { PrismaAuditRepository } from './modules/users/prisma-audit.repository';
+import { PrismaReportRepository } from './modules/reports/prisma-report.repository';
+import { ReportService } from './modules/reports/report.service';
+import { OpenAiClient } from './ai/openai-client';
+import { FinanceAiService } from './ai/finance/finance-ai.service';
+import { DirectorAiService } from './ai/director/director-ai.service';
+import { ParcelAiService } from './ai/parcel/parcel-ai.service';
+import { AlertAiService } from './ai/alerts/alert-ai.service';
+import { createBot } from './bot/create-bot';
+import { createAppServer } from './server/health';
+
+async function bootstrap(): Promise<void> {
+  const env = getEnv();
+  const logger = getLogger();
+
+  logger.info({ nodeEnv: env.NODE_ENV, port: env.PORT }, 'Starting UCHAR EXPRESS AI...');
+
+  const prisma = getPrismaClient();
+  const dbHealthy = await checkDatabaseHealth(prisma);
+  if (!dbHealthy) {
+    logger.warn('Database is not reachable at startup; health endpoint will report degraded.');
+  }
+
+  const parcelRepo = new PrismaParcelRepository(prisma);
+  const expenseRepo = new PrismaExpenseRepository(prisma);
+  const userService = new UserService(new PrismaUserRepository(prisma));
+  const cashService = new CashService(new PrismaCashRepository(prisma));
+  const paymentService = new PaymentService(new PrismaPaymentRepository(prisma));
+  const expenseService = new ExpenseService(expenseRepo);
+  const dailyClosingRepo = new PrismaDailyClosingRepository(prisma);
+  const dailyClosingService = new DailyClosingService(
+    dailyClosingRepo,
+    cashService
+  );
+  const customerService = new CustomerService(new PrismaCustomerRepository(prisma));
+  const parcelService = new ParcelService(parcelRepo, paymentService);
+  const auditService = new AuditService(new PrismaAuditRepository(prisma));
+  const parcelRecordService = new ParcelRecordService(
+    new PrismaParcelRecordRepository(prisma),
+    paymentService,
+    auditService
+  );
+  const reportService = new ReportService(
+    new PrismaReportRepository(prisma),
+    cashService
+  );
+
+  const llmClient = new OpenAiClient(env.OPENAI_API_KEY, env.OPENAI_MODEL);
+  const financeAi = new FinanceAiService(reportService, llmClient);
+  const directorAi = new DirectorAiService(reportService, llmClient);
+  const parcelAi = new ParcelAiService(parcelRepo);
+  const alertAi = new AlertAiService(reportService, expenseRepo, parcelAi);
+
+  const bot = createBot({
+    token: env.BOT_TOKEN,
+    userService,
+    cashService,
+    paymentService,
+    expenseService,
+    dailyClosingService,
+    customerService,
+    parcelService,
+    parcelRecordService,
+    reportService,
+    financeAi,
+    directorAi,
+    parcelAi,
+    alertAi,
+    rateLimitMax: env.RATE_LIMIT_MAX,
+    rateLimitWindowMs: env.RATE_LIMIT_WINDOW_MS,
+  });
+
+  const appServer = createAppServer({
+    checkDb: () => checkDatabaseHealth(prisma),
+    botToken: env.BOT_TOKEN,
+    adminWebPassword: env.ADMIN_WEB_PASSWORD,
+    sessionSecret: env.SESSION_SECRET,
+    branchId: 'default',
+    branchName: env.DEFAULT_BRANCH_NAME,
+    adminUserFallback: async () => {
+      const adminId = env.ADMIN_TELEGRAM_IDS[0];
+      if (adminId) {
+        const u = await userService.authenticateByTelegramId(adminId);
+        if (u) return u;
+      }
+      const firstAdmin = await prisma.user.findFirst({
+        where: { isActive: true, role: { code: 'ADMIN' } },
+        include: { role: true, branch: true },
+      });
+      if (!firstAdmin) return null;
+      return {
+        id: firstAdmin.id,
+        telegramId: firstAdmin.telegramId,
+        fullName: firstAdmin.fullName,
+        username: firstAdmin.username,
+        phone: firstAdmin.phone,
+        role: 'ADMIN',
+        branchId: firstAdmin.branchId,
+        branchName: firstAdmin.branch.name,
+        isActive: firstAdmin.isActive,
+      };
+    },
+    reportService,
+    parcelRecordService,
+    userService,
+    cashService,
+    expenseService,
+    expenseRepo,
+    dailyClosingService,
+    dailyClosingRepo,
+  });
+
+  appServer.listen(env.PORT, () => {
+    logger.info({ port: env.PORT }, 'Web dashboard & health server listening');
+  });
+
+  const shutdown = async (signal: string): Promise<void> => {
+    logger.info({ signal }, 'Shutting down gracefully...');
+    await bot.stop();
+    appServer.close();
+    await disconnectPrisma();
+    process.exit(0);
+  };
+
+  process.once('SIGINT', () => void shutdown('SIGINT'));
+  process.once('SIGTERM', () => void shutdown('SIGTERM'));
+
+  await bot.start({
+    onStart: (botInfo) => {
+      logger.info({ username: botInfo.username }, 'Telegram bot started');
+    },
+  });
+}
+
+bootstrap().catch(async (err) => {
+  getLogger().fatal({ err }, 'Fatal startup error');
+  await disconnectPrisma();
+  process.exit(1);
+});

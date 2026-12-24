@@ -1,0 +1,268 @@
+import {
+  ParcelRecordPaymentMethod,
+  ParcelRecordStatus,
+  Prisma,
+} from '@prisma/client';
+import { AuthUser } from '../../types/bot';
+import {
+  MoneyInput,
+  ZERO,
+  assertNonNegativeAmount,
+  toDecimal,
+} from '../../accounting/calculations/money';
+import { PaymentService } from '../payments/payment.service';
+import { AuditService } from '../users/audit.service';
+
+export interface ParcelRecordDTO {
+  id: string;
+  branchId: string;
+  parcelCode: string;
+  photoFileId: string;
+  photoUrl: string | null;
+  employeeId: string;
+  employeeName?: string;
+  amountReceived: Prisma.Decimal;
+  paymentMethod: ParcelRecordPaymentMethod;
+  paymentId: string | null;
+  notes: string | null;
+  status: ParcelRecordStatus;
+  createdAt: Date;
+}
+
+export interface DuplicateAttemptDTO {
+  id: string;
+  parcelCode: string;
+  attemptedByName: string;
+  createdAt: Date;
+}
+
+export interface ParcelRecordAdminReport {
+  date: Date;
+  totalCount: number;
+  cashTotal: Prisma.Decimal;
+  clickTotal: Prisma.Decimal;
+  unpaidCount: number;
+  duplicateAttempts: DuplicateAttemptDTO[];
+  byEmployee: Array<{
+    employeeId: string;
+    employeeName: string;
+    count: number;
+    cashTotal: Prisma.Decimal;
+    clickTotal: Prisma.Decimal;
+    unpaidCount: number;
+  }>;
+  records: ParcelRecordDTO[];
+}
+
+export interface ParcelRecordRepository {
+  findByCode(parcelCode: string): Promise<ParcelRecordDTO | null>;
+  createRecord(input: {
+    branchId: string;
+    parcelCode: string;
+    photoFileId: string;
+    photoUrl?: string | null;
+    employeeId: string;
+    amountReceived: Prisma.Decimal;
+    paymentMethod: ParcelRecordPaymentMethod;
+    paymentId?: string | null;
+    notes?: string | null;
+  }): Promise<ParcelRecordDTO>;
+  listByBranchAndDateRange(
+    branchId: string,
+    from: Date,
+    to: Date
+  ): Promise<ParcelRecordDTO[]>;
+  listDuplicateAttempts(
+    branchId: string,
+    from: Date,
+    to: Date
+  ): Promise<DuplicateAttemptDTO[]>;
+}
+
+export class ParcelRecordService {
+  constructor(
+    private readonly repo: ParcelRecordRepository,
+    private readonly paymentService: PaymentService,
+    private readonly auditService: AuditService
+  ) {}
+
+  normalizeCode(rawCode: string): string {
+    const code = rawCode.trim().toUpperCase();
+    if (!code) {
+      throw new Error('INVALID_INPUT: Zakas ID raqami bo‘sh bo‘lishi mumkin emas.');
+    }
+    return code;
+  }
+
+  async checkDuplicate(
+    actor: AuthUser,
+    rawCode: string
+  ): Promise<{ isDuplicate: boolean; existing: ParcelRecordDTO | null }> {
+    const parcelCode = this.normalizeCode(rawCode);
+    const existing = await this.repo.findByCode(parcelCode);
+
+    if (existing) {
+      await this.auditService.log({
+        userId: actor.id,
+        branchId: actor.branchId,
+        action: 'DUPLICATE_PARCEL_RECORD_ATTEMPT',
+        entityType: 'ParcelRecord',
+        entityId: existing.id,
+        details: {
+          parcelCode,
+          attemptedById: actor.id,
+          attemptedByName: actor.fullName,
+          existingEmployeeId: existing.employeeId,
+        },
+      });
+      return { isDuplicate: true, existing };
+    }
+
+    return { isDuplicate: false, existing: null };
+  }
+
+  async createParcelRecord(
+    actor: AuthUser,
+    input: {
+      parcelCode: string;
+      photoFileId: string;
+      photoUrl?: string;
+      amountReceived: MoneyInput;
+      paymentMethod: ParcelRecordPaymentMethod;
+      notes?: string;
+    }
+  ): Promise<ParcelRecordDTO> {
+    const parcelCode = this.normalizeCode(input.parcelCode);
+    const photoFileId = input.photoFileId.trim();
+    if (!photoFileId) {
+      throw new Error('INVALID_INPUT: Zakas rasmi majburiy.');
+    }
+
+    const amount = assertNonNegativeAmount(input.amountReceived, 'Qabul qilingan summa');
+
+    if (amount.gt(ZERO) && input.paymentMethod === 'NONE') {
+      throw new Error(
+        'INVALID_INPUT: Summa 0 dan katta bo‘lganda to‘lov turini (Naqd yoki Click) tanlang.'
+      );
+    }
+
+    const effectiveMethod: ParcelRecordPaymentMethod = amount.eq(ZERO)
+      ? 'NONE'
+      : input.paymentMethod;
+
+    const dup = await this.checkDuplicate(actor, parcelCode);
+    if (dup.isDuplicate) {
+      throw new Error('DUPLICATE: ⚠️ Bu zakas ID avval ro‘yxatga olingan.');
+    }
+
+    let paymentId: string | null = null;
+    if (effectiveMethod === 'CASH' || effectiveMethod === 'CLICK') {
+      const payment = await this.paymentService.recordPayment(actor, {
+        amount,
+        method: effectiveMethod,
+        category: 'PARCEL_COD',
+        idempotencyKey: `PARCEL-REC-${parcelCode}`,
+        note: `Zakas #${parcelCode}${input.notes ? ` — ${input.notes.trim()}` : ''}`,
+      });
+      paymentId = payment.id;
+    }
+
+    const record = await this.repo.createRecord({
+      branchId: actor.branchId,
+      parcelCode,
+      photoFileId,
+      photoUrl: input.photoUrl ?? null,
+      employeeId: actor.id,
+      amountReceived: amount,
+      paymentMethod: effectiveMethod,
+      paymentId,
+      notes: input.notes?.trim() || null,
+    });
+
+    await this.auditService.log({
+      userId: actor.id,
+      branchId: actor.branchId,
+      action: 'PARCEL_RECORD_CREATED',
+      entityType: 'ParcelRecord',
+      entityId: record.id,
+      details: {
+        parcelCode,
+        amountReceived: amount.toFixed(2),
+        paymentMethod: effectiveMethod,
+        paymentId,
+      },
+    });
+
+    return record;
+  }
+
+  async getAdminReport(
+    actor: AuthUser,
+    date: Date = new Date()
+  ): Promise<ParcelRecordAdminReport> {
+    if (actor.role !== 'ADMIN') {
+      throw new Error('FORBIDDEN: Zakaslar hisobotini faqat administrator ko‘ra oladi.');
+    }
+
+    const from = new Date(
+      Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate())
+    );
+    const to = new Date(from.getTime() + 24 * 60 * 60 * 1000 - 1);
+
+    const [records, duplicateAttempts] = await Promise.all([
+      this.repo.listByBranchAndDateRange(actor.branchId, from, to),
+      this.repo.listDuplicateAttempts(actor.branchId, from, to),
+    ]);
+
+    let cashTotal = ZERO;
+    let clickTotal = ZERO;
+    let unpaidCount = 0;
+
+    const empMap = new Map<
+      string,
+      {
+        employeeId: string;
+        employeeName: string;
+        count: number;
+        cashTotal: Prisma.Decimal;
+        clickTotal: Prisma.Decimal;
+        unpaidCount: number;
+      }
+    >();
+
+    for (const r of records) {
+      const amt = toDecimal(r.amountReceived);
+      if (r.paymentMethod === 'CASH') cashTotal = cashTotal.plus(amt);
+      else if (r.paymentMethod === 'CLICK') clickTotal = clickTotal.plus(amt);
+      else unpaidCount += 1;
+
+      const empEntry = empMap.get(r.employeeId) ?? {
+        employeeId: r.employeeId,
+        employeeName: r.employeeName ?? 'Xodim',
+        count: 0,
+        cashTotal: ZERO,
+        clickTotal: ZERO,
+        unpaidCount: 0,
+      };
+      empEntry.count += 1;
+      if (r.paymentMethod === 'CASH') empEntry.cashTotal = empEntry.cashTotal.plus(amt);
+      else if (r.paymentMethod === 'CLICK') {
+        empEntry.clickTotal = empEntry.clickTotal.plus(amt);
+      } else {
+        empEntry.unpaidCount += 1;
+      }
+      empMap.set(r.employeeId, empEntry);
+    }
+
+    return {
+      date: from,
+      totalCount: records.length,
+      cashTotal,
+      clickTotal,
+      unpaidCount,
+      duplicateAttempts,
+      byEmployee: Array.from(empMap.values()),
+      records,
+    };
+  }
+}

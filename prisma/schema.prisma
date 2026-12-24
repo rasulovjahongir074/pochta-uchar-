@@ -1,0 +1,654 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ============================================================================
+// ENUMS
+// ============================================================================
+
+enum RoleCode {
+  ADMIN
+  EMPLOYEE
+}
+
+enum CashAccountType {
+  EMPLOYEE_CASH
+  BRANCH_MAIN_CASH
+}
+
+enum CashTransactionType {
+  OPENING_BALANCE
+  CASH_INFLOW
+  CASH_OUTFLOW
+  PARCEL_PAYMENT
+  EXPENSE_PAYMENT
+  REFUND_OUTFLOW
+  TRANSFER_OUT
+  TRANSFER_IN
+  EMPLOYEE_DEBT_REPAYMENT
+  CORRECTION
+}
+
+enum CashTransactionStatus {
+  PENDING
+  CONFIRMED
+  REVERSED
+}
+
+enum TransferStatus {
+  PENDING
+  COMPLETED
+  CANCELLED
+  REVERSED
+}
+
+enum PaymentMethod {
+  CASH
+  CLICK
+}
+
+enum PaymentCategory {
+  PARCEL_COD
+  DELIVERY_FEE
+  SERVICE_FEE
+  COMMISSION
+  OTHER_SERVICE_INCOME
+}
+
+enum PaymentStatus {
+  PENDING
+  CONFIRMED
+  CANCELLED
+  REFUNDED
+  PARTIALLY_REFUNDED
+}
+
+enum ClickStatus {
+  PENDING
+  CONFIRMED
+  CANCELLED
+  REFUNDED
+}
+
+enum ExpenseSource {
+  BRANCH_CASH
+  COMPANY_ACCOUNT
+  EMPLOYEE_PERSONAL
+}
+
+enum ExpenseApprovalStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  REIMBURSED
+}
+
+enum ParcelStatus {
+  PENDING
+  ARRIVED_AT_BRANCH
+  CUSTOMER_NOTIFIED
+  CUSTOMER_ARRIVED
+  DELIVERED
+  AWAITING_PAYMENT
+  RETURNING
+  RETURNED
+}
+
+enum ParcelPaymentStatus {
+  UNPAID
+  PARTIAL
+  PAID
+  REFUNDED
+}
+
+enum VisitSource {
+  QR_SCAN
+  MANUAL_BUTTON
+}
+
+enum DailyClosingStatus {
+  DRAFT
+  SUBMITTED
+  APPROVED
+  REJECTED
+  ADJUSTED
+}
+
+enum NotificationStatus {
+  PENDING
+  SENT
+  FAILED
+}
+
+enum AiModuleType {
+  FINANCE
+  DIRECTOR
+  RECEIPT_OCR
+  PARCEL
+  ALERT
+}
+
+enum ParcelRecordPaymentMethod {
+  CASH
+  CLICK
+  NONE
+}
+
+enum ParcelRecordStatus {
+  RECORDED
+  DUPLICATE_FLAGGED
+  CANCELLED
+}
+
+// ============================================================================
+// CORE IDENTITY & ORGANIZATION
+// ============================================================================
+
+model Role {
+  id          String   @id @default(cuid())
+  code        RoleCode @unique
+  name        String
+  description String?
+  users       User[]
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}
+
+model Branch {
+  id                String             @id @default(cuid())
+  name              String             @unique
+  address           String?
+  phone             String?
+  isActive          Boolean            @default(true)
+  users             User[]
+  customers         Customer[]
+  customerVisits    CustomerVisit[]
+  parcels           Parcel[]
+  payments          Payment[]
+  paymentRefunds    PaymentRefund[]
+  expenses          Expense[]
+  cashAccounts      CashAccount[]
+  cashTransactions  CashTransaction[]
+  cashTransfers     CashTransfer[]
+  dailyClosings     DailyClosing[]
+  clickTransactions ClickTransaction[]
+  companyAccounts   CompanyAccount[]
+  auditLogs         AuditLog[]
+  notifications     Notification[]
+  aiAnalyses        AiAnalysis[]
+  parcelRecords     ParcelRecord[]
+  createdAt         DateTime           @default(now())
+  updatedAt         DateTime           @updatedAt
+}
+
+model User {
+  id                  String                @id @default(cuid())
+  telegramId          BigInt                @unique
+  fullName            String
+  username            String?
+  phone               String?
+  isActive            Boolean               @default(true)
+  roleId              String
+  role                Role                  @relation(fields: [roleId], references: [id], onDelete: Restrict)
+  branchId            String
+  branch              Branch                @relation(fields: [branchId], references: [id], onDelete: Restrict)
+  cashAccount         CashAccount?
+  receivedParcels     Parcel[]              @relation("ParcelReceivedBy")
+  deliveredParcels    Parcel[]              @relation("ParcelDeliveredBy")
+  parcelHistory       ParcelStatusHistory[]
+  recordedVisits      CustomerVisit[]
+  recordedPayments    Payment[]
+  recordedRefunds     PaymentRefund[]
+  expenses            Expense[]             @relation("ExpenseResponsibleUser")
+  approvedExpenses    Expense[]             @relation("ExpenseApprovedBy")
+  cashTransactions    CashTransaction[]
+  initiatedTransfers  CashTransfer[]        @relation("TransferInitiatedBy")
+  dailyClosings       DailyClosing[]        @relation("ClosingEmployee")
+  reviewedClosings    DailyClosing[]        @relation("ClosingReviewedBy")
+  auditLogs           AuditLog[]
+  notifications       Notification[]
+  aiAnalyses          AiAnalysis[]
+  parcelRecords       ParcelRecord[]
+  createdAt           DateTime              @default(now())
+  updatedAt           DateTime              @updatedAt
+
+  @@index([branchId, isActive])
+}
+
+// ============================================================================
+// CUSTOMERS & VISITS
+// ============================================================================
+
+model Customer {
+  id        String          @id @default(cuid())
+  branchId  String
+  branch    Branch          @relation(fields: [branchId], references: [id], onDelete: Restrict)
+  fullName  String
+  phone     String
+  qrCode    String          @unique
+  notes     String?
+  visits    CustomerVisit[]
+  parcels   Parcel[]
+  payments  Payment[]
+  createdAt DateTime        @default(now())
+  updatedAt DateTime        @updatedAt
+
+  @@unique([branchId, phone])
+  @@index([phone])
+}
+
+model CustomerVisit {
+  id           String      @id @default(cuid())
+  branchId     String
+  branch       Branch      @relation(fields: [branchId], references: [id], onDelete: Restrict)
+  customerId   String
+  customer     Customer    @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  recordedById String
+  recordedBy   User        @relation(fields: [recordedById], references: [id], onDelete: Restrict)
+  source       VisitSource
+  visitDate    DateTime    @default(now())
+  qrScanKey    String?     @unique
+  notes        String?
+  createdAt    DateTime    @default(now())
+
+  @@index([customerId, visitDate])
+  @@index([branchId, visitDate])
+}
+
+// ============================================================================
+// PARCELS
+// ============================================================================
+
+model Parcel {
+  id               String                @id @default(cuid())
+  trackingNumber   String                @unique
+  branchId         String
+  branch           Branch                @relation(fields: [branchId], references: [id], onDelete: Restrict)
+  customerId       String
+  customer         Customer              @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  customerName     String
+  customerPhone    String
+  arrivedAt        DateTime?
+  parcelAmount     Decimal               @db.Decimal(18, 2)
+  amountDue        Decimal               @db.Decimal(18, 2)
+  amountPaid       Decimal               @default(0) @db.Decimal(18, 2)
+  currency         String                @default("UZS")
+  paymentStatus    ParcelPaymentStatus   @default(UNPAID)
+  status           ParcelStatus          @default(PENDING)
+  receivedById     String?
+  receivedBy       User?                 @relation("ParcelReceivedBy", fields: [receivedById], references: [id], onDelete: Restrict)
+  deliveredById    String?
+  deliveredBy      User?                 @relation("ParcelDeliveredBy", fields: [deliveredById], references: [id], onDelete: Restrict)
+  deliveredAt      DateTime?
+  notes            String?
+  statusHistory    ParcelStatusHistory[]
+  payments         Payment[]
+  createdAt        DateTime              @default(now())
+  updatedAt        DateTime              @updatedAt
+
+  @@index([branchId, status])
+  @@index([customerId])
+}
+
+model ParcelStatusHistory {
+  id          String        @id @default(cuid())
+  parcelId    String
+  parcel      Parcel        @relation(fields: [parcelId], references: [id], onDelete: Restrict)
+  fromStatus  ParcelStatus?
+  toStatus    ParcelStatus
+  changedById String
+  changedBy   User          @relation(fields: [changedById], references: [id], onDelete: Restrict)
+  note        String?
+  createdAt   DateTime      @default(now())
+
+  @@index([parcelId, createdAt])
+}
+
+// ============================================================================
+// PAYMENTS & CLICK
+// ============================================================================
+
+model CompanyAccount {
+  id                String             @id @default(cuid())
+  branchId          String
+  branch            Branch             @relation(fields: [branchId], references: [id], onDelete: Restrict)
+  name              String
+  provider          String             @default("CLICK")
+  accountNumber     String?
+  isActive          Boolean            @default(true)
+  clickTransactions ClickTransaction[]
+  expenses          Expense[]
+  createdAt         DateTime           @default(now())
+  updatedAt         DateTime           @updatedAt
+
+  @@unique([branchId, name])
+}
+
+model Payment {
+  id                String            @id @default(cuid())
+  branchId          String
+  branch            Branch            @relation(fields: [branchId], references: [id], onDelete: Restrict)
+  parcelId          String?
+  parcel            Parcel?           @relation(fields: [parcelId], references: [id], onDelete: Restrict)
+  customerId        String?
+  customer          Customer?         @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  receivedById      String
+  receivedBy        User              @relation(fields: [receivedById], references: [id], onDelete: Restrict)
+  amount            Decimal           @db.Decimal(18, 2)
+  currency          String            @default("UZS")
+  method            PaymentMethod
+  category          PaymentCategory
+  status            PaymentStatus     @default(CONFIRMED)
+  idempotencyKey    String?           @unique
+  note              String?
+  paidAt            DateTime          @default(now())
+  refunds           PaymentRefund[]
+  cashTransactions  CashTransaction[]
+  clickTransaction  ClickTransaction?
+  parcelRecord      ParcelRecord?
+  createdAt         DateTime          @default(now())
+  updatedAt         DateTime          @updatedAt
+
+  @@index([branchId, paidAt])
+  @@index([receivedById, paidAt])
+  @@index([method, category])
+}
+
+model PaymentRefund {
+  id               String            @id @default(cuid())
+  branchId         String
+  branch           Branch            @relation(fields: [branchId], references: [id], onDelete: Restrict)
+  paymentId        String
+  payment          Payment           @relation(fields: [paymentId], references: [id], onDelete: Restrict)
+  processedById    String
+  processedBy      User              @relation(fields: [processedById], references: [id], onDelete: Restrict)
+  amount           Decimal           @db.Decimal(18, 2)
+  currency         String            @default("UZS")
+  method           PaymentMethod
+  reason           String
+  status           PaymentStatus     @default(CONFIRMED)
+  idempotencyKey   String?           @unique
+  refundedAt       DateTime          @default(now())
+  cashTransactions CashTransaction[]
+  createdAt        DateTime          @default(now())
+
+  @@index([paymentId])
+  @@index([branchId, refundedAt])
+}
+
+model ClickTransaction {
+  id               String          @id @default(cuid())
+  branchId         String
+  branch           Branch          @relation(fields: [branchId], references: [id], onDelete: Restrict)
+  companyAccountId String
+  companyAccount   CompanyAccount  @relation(fields: [companyAccountId], references: [id], onDelete: Restrict)
+  paymentId        String?         @unique
+  payment          Payment?        @relation(fields: [paymentId], references: [id], onDelete: Restrict)
+  externalTransId  String?         @unique
+  amount           Decimal         @db.Decimal(18, 2)
+  currency         String          @default("UZS")
+  status           ClickStatus     @default(PENDING)
+  isReconciled     Boolean         @default(false)
+  reconciledAt     DateTime?
+  note             String?
+  occurredAt       DateTime        @default(now())
+  createdAt        DateTime        @default(now())
+  updatedAt        DateTime        @updatedAt
+
+  @@index([branchId, occurredAt])
+  @@index([status, isReconciled])
+}
+
+// ============================================================================
+// EXPENSES
+// ============================================================================
+
+model Expense {
+  id               String                @id @default(cuid())
+  branchId         String
+  branch           Branch                @relation(fields: [branchId], references: [id], onDelete: Restrict)
+  responsibleId    String
+  responsible      User                  @relation("ExpenseResponsibleUser", fields: [responsibleId], references: [id], onDelete: Restrict)
+  approvedById     String?
+  approvedBy       User?                 @relation("ExpenseApprovedBy", fields: [approvedById], references: [id], onDelete: Restrict)
+  companyAccountId String?
+  companyAccount   CompanyAccount?       @relation(fields: [companyAccountId], references: [id], onDelete: Restrict)
+  amount           Decimal               @db.Decimal(18, 2)
+  currency         String                @default("UZS")
+  category         String
+  source           ExpenseSource
+  paymentMethod    PaymentMethod
+  approvalStatus   ExpenseApprovalStatus @default(PENDING)
+  isPersonalDebt   Boolean               @default(false)
+  reimbursedAt     DateTime?
+  note             String?
+  expenseDate      DateTime              @default(now())
+  attachments      ExpenseAttachment[]
+  cashTransactions CashTransaction[]
+  createdAt        DateTime              @default(now())
+  updatedAt        DateTime              @updatedAt
+
+  @@index([branchId, expenseDate])
+  @@index([responsibleId, isPersonalDebt])
+}
+
+model ExpenseAttachment {
+  id           String   @id @default(cuid())
+  expenseId    String
+  expense      Expense  @relation(fields: [expenseId], references: [id], onDelete: Restrict)
+  fileId       String
+  fileUrl      String?
+  ocrExtracted Json?
+  createdAt    DateTime @default(now())
+}
+
+// ============================================================================
+// CASH ACCOUNTS, TRANSACTIONS & TRANSFERS
+// ============================================================================
+
+model CashAccount {
+  id                String            @id @default(cuid())
+  branchId          String
+  branch            Branch            @relation(fields: [branchId], references: [id], onDelete: Restrict)
+  ownerId           String?           @unique
+  owner             User?             @relation(fields: [ownerId], references: [id], onDelete: Restrict)
+  name              String
+  type              CashAccountType
+  currency          String            @default("UZS")
+  isActive          Boolean           @default(true)
+  transactions      CashTransaction[]
+  outgoingTransfers CashTransfer[]    @relation("TransferFromAccount")
+  incomingTransfers CashTransfer[]    @relation("TransferToAccount")
+  dailyClosings     DailyClosing[]
+  createdAt         DateTime          @default(now())
+  updatedAt         DateTime          @updatedAt
+
+  @@unique([branchId, name])
+}
+
+model CashTransfer {
+  id            String            @id @default(cuid())
+  transferRef   String            @unique
+  branchId      String
+  branch        Branch            @relation(fields: [branchId], references: [id], onDelete: Restrict)
+  fromAccountId String
+  fromAccount   CashAccount       @relation("TransferFromAccount", fields: [fromAccountId], references: [id], onDelete: Restrict)
+  toAccountId   String
+  toAccount     CashAccount       @relation("TransferToAccount", fields: [toAccountId], references: [id], onDelete: Restrict)
+  initiatedById String
+  initiatedBy   User              @relation("TransferInitiatedBy", fields: [initiatedById], references: [id], onDelete: Restrict)
+  amount        Decimal           @db.Decimal(18, 2)
+  currency      String            @default("UZS")
+  status        TransferStatus    @default(COMPLETED)
+  note          String?
+  transferredAt DateTime          @default(now())
+  transactions  CashTransaction[]
+  createdAt     DateTime          @default(now())
+
+  @@index([branchId, transferredAt])
+}
+
+model CashTransaction {
+  id            String                @id @default(cuid())
+  branchId      String
+  branch        Branch                @relation(fields: [branchId], references: [id], onDelete: Restrict)
+  cashAccountId String
+  cashAccount   CashAccount           @relation(fields: [cashAccountId], references: [id], onDelete: Restrict)
+  createdById   String
+  createdBy     User                  @relation(fields: [createdById], references: [id], onDelete: Restrict)
+  type          CashTransactionType
+  source        String
+  amount        Decimal               @db.Decimal(18, 2)
+  currency      String                @default("UZS")
+  status        CashTransactionStatus @default(CONFIRMED)
+  paymentId     String?
+  payment       Payment?              @relation(fields: [paymentId], references: [id], onDelete: Restrict)
+  refundId      String?
+  refund        PaymentRefund?        @relation(fields: [refundId], references: [id], onDelete: Restrict)
+  expenseId     String?
+  expense       Expense?              @relation(fields: [expenseId], references: [id], onDelete: Restrict)
+  transferId    String?
+  transfer      CashTransfer?         @relation(fields: [transferId], references: [id], onDelete: Restrict)
+  reversalOfId  String?               @unique
+  reversalOf    CashTransaction?      @relation("CashTxReversal", fields: [reversalOfId], references: [id], onDelete: Restrict)
+  reversedBy    CashTransaction?      @relation("CashTxReversal")
+  idempotencyKey String?              @unique
+  note          String?
+  occurredAt    DateTime              @default(now())
+  createdAt     DateTime              @default(now())
+
+  @@index([cashAccountId, occurredAt])
+  @@index([branchId, type, occurredAt])
+}
+
+// ============================================================================
+// DAILY CLOSING
+// ============================================================================
+
+model DailyClosing {
+  id               String             @id @default(cuid())
+  branchId         String
+  branch           Branch             @relation(fields: [branchId], references: [id], onDelete: Restrict)
+  cashAccountId    String
+  cashAccount      CashAccount        @relation(fields: [cashAccountId], references: [id], onDelete: Restrict)
+  employeeId       String
+  employee         User               @relation("ClosingEmployee", fields: [employeeId], references: [id], onDelete: Restrict)
+  reviewedById     String?
+  reviewedBy       User?              @relation("ClosingReviewedBy", fields: [reviewedById], references: [id], onDelete: Restrict)
+  closingDate      DateTime           @db.Date
+  openingBalance   Decimal            @db.Decimal(18, 2)
+  cashRevenue      Decimal            @db.Decimal(18, 2)
+  clickRevenue     Decimal            @db.Decimal(18, 2)
+  cashInflows      Decimal            @db.Decimal(18, 2)
+  cashExpenses     Decimal            @db.Decimal(18, 2)
+  transfersOut     Decimal            @db.Decimal(18, 2)
+  refundsOut       Decimal            @db.Decimal(18, 2)
+  parcelCodTotal   Decimal            @db.Decimal(18, 2)
+  serviceIncome    Decimal            @db.Decimal(18, 2)
+  expectedBalance  Decimal            @db.Decimal(18, 2)
+  actualBalance    Decimal            @db.Decimal(18, 2)
+  shortageAmount   Decimal            @default(0) @db.Decimal(18, 2)
+  surplusAmount    Decimal            @default(0) @db.Decimal(18, 2)
+  employeeNote     String?
+  adminNote        String?
+  status           DailyClosingStatus @default(SUBMITTED)
+  reviewedAt       DateTime?
+  items            DailyClosingItem[]
+  createdAt        DateTime           @default(now())
+  updatedAt        DateTime           @updatedAt
+
+  @@unique([cashAccountId, closingDate])
+  @@index([branchId, closingDate])
+}
+
+model DailyClosingItem {
+  id             String       @id @default(cuid())
+  dailyClosingId String
+  dailyClosing   DailyClosing @relation(fields: [dailyClosingId], references: [id], onDelete: Restrict)
+  category       String
+  description    String?
+  amount         Decimal      @db.Decimal(18, 2)
+  createdAt      DateTime     @default(now())
+}
+
+// ============================================================================
+// AUDIT, NOTIFICATIONS & AI
+// ============================================================================
+
+model AuditLog {
+  id         String   @id @default(cuid())
+  branchId   String?
+  branch     Branch?  @relation(fields: [branchId], references: [id], onDelete: Restrict)
+  userId     String?
+  user       User?    @relation(fields: [userId], references: [id], onDelete: Restrict)
+  action     String
+  entityType String
+  entityId   String?
+  details    Json?
+  createdAt  DateTime @default(now())
+
+  @@index([branchId, createdAt])
+  @@index([entityType, entityId])
+}
+
+model Notification {
+  id          String             @id @default(cuid())
+  branchId    String
+  branch      Branch             @relation(fields: [branchId], references: [id], onDelete: Restrict)
+  recipientId String?
+  recipient   User?              @relation(fields: [recipientId], references: [id], onDelete: Restrict)
+  title       String
+  message     String
+  status      NotificationStatus @default(PENDING)
+  sentAt      DateTime?
+  createdAt   DateTime           @default(now())
+
+  @@index([branchId, status])
+}
+
+model AiAnalysis {
+  id            String       @id @default(cuid())
+  branchId      String
+  branch        Branch       @relation(fields: [branchId], references: [id], onDelete: Restrict)
+  requestedById String?
+  requestedBy   User?        @relation(fields: [requestedById], references: [id], onDelete: Restrict)
+  module        AiModuleType
+  prompt        String
+  response      String
+  metadata      Json?
+  createdAt     DateTime     @default(now())
+
+  @@index([branchId, module, createdAt])
+}
+
+// ============================================================================
+// PARCEL RECORDS (ZAKASLARNI RASM VA ID ORQALI HISOBGA OLISH)
+// ============================================================================
+
+model ParcelRecord {
+  id             String                    @id @default(cuid())
+  branchId       String
+  branch         Branch                    @relation(fields: [branchId], references: [id], onDelete: Restrict)
+  parcelCode     String                    @unique
+  photoFileId    String
+  photoUrl       String?
+  employeeId     String
+  employee       User                      @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+  amountReceived Decimal                   @default(0) @db.Decimal(18, 2)
+  paymentMethod  ParcelRecordPaymentMethod
+  paymentId      String?                   @unique
+  payment        Payment?                  @relation(fields: [paymentId], references: [id], onDelete: Restrict)
+  notes          String?
+  status         ParcelRecordStatus        @default(RECORDED)
+  createdAt      DateTime                  @default(now())
+  updatedAt      DateTime                  @updatedAt
+
+  @@index([branchId, createdAt])
+  @@index([employeeId, createdAt])
+  @@index([paymentMethod])
+}

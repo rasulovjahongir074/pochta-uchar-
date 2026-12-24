@@ -1,0 +1,435 @@
+import { Composer, InlineKeyboard } from 'grammy';
+import { PaymentCategory, PaymentMethod } from '@prisma/client';
+import { BotContext } from '../../types/bot';
+import { MENU_LABELS } from '../keyboards/main-menu';
+import { CashService } from '../../modules/cash/cash.service';
+import { PaymentService } from '../../modules/payments/payment.service';
+import { ExpenseService } from '../../modules/expenses/expense.service';
+import { DailyClosingService, getDayRange } from '../../accounting/closing/daily-closing.service';
+import { UserService } from '../../modules/users/user.service';
+import { requireRole } from '../middlewares/rbac';
+import { formatUzs, ZERO } from '../../accounting/calculations/money';
+import {
+  clearPendingStep,
+  getPendingStep,
+  PendingActionType,
+  setPendingStep,
+} from '../scenes/conversation-state';
+
+export interface AccountingHandlerDeps {
+  cashService: CashService;
+  paymentService: PaymentService;
+  expenseService: ExpenseService;
+  dailyClosingService: DailyClosingService;
+  userService: UserService;
+}
+
+function parseAmountAndNote(text: string): { amount: string; note: string } {
+  const parts = text.trim().split(/\s+/);
+  const rawAmount = parts[0]?.replace(/[,_]/g, '') ?? '';
+  if (!/^\d+(\.\d{1,2})?$/.test(rawAmount)) {
+    throw new Error('INVALID_INPUT: Summa raqamda bo‘lishi kerak. Masalan: 150000 Izoh');
+  }
+  const note = parts.slice(1).join(' ').trim();
+  return { amount: rawAmount, note };
+}
+
+function formatErrorForUser(err: unknown): string {
+  const msg = err instanceof Error ? err.message : 'Noma’lum xatolik yuz berdi.';
+  return `❌ Xatolik: ${msg.replace(/^[A-Z_]+:\s*/, '')}`;
+}
+
+export function createAccountingHandlers(deps: AccountingHandlerDeps): Composer<BotContext> {
+  const composer = new Composer<BotContext>();
+
+  // 💵 Kassam
+  composer.hears(MENU_LABELS.MY_CASH, async (ctx) => {
+    const user = ctx.authUser!;
+    try {
+      const accounts = await deps.cashService.listAccessibleAccounts(user);
+      const lines: string[] = ['💵 *Kassa holati*\n'];
+
+      for (const acc of accounts) {
+        const { balance } = await deps.cashService.getAccountBalanceSummary(user, acc.id);
+        lines.push(
+          `*${acc.name}*`,
+          `• Boshlang‘ich: ${formatUzs(balance.openingBalance)}`,
+          `• Naqd tushum: ${formatUzs(balance.cashRevenue)}`,
+          `• Kirimlar: ${formatUzs(balance.cashInflows.plus(balance.transfersIn))}`,
+          `• Xarajatlar: ${formatUzs(balance.cashExpenses)}`,
+          `• Qaytarishlar: ${formatUzs(balance.refundsOut)}`,
+          `• O‘tkazmalar (chiqim): ${formatUzs(balance.transfersOut)}`,
+          `• *Kutilayotgan qoldiq:* ${formatUzs(balance.expectedBalance)}\n`
+        );
+      }
+
+      const personalDebt = await deps.expenseService.getEmployeePersonalDebtTotal(user);
+      lines.push(`👤 Shaxsiy xarajat bo‘yicha qarzdorlik: ${formatUzs(personalDebt)}`);
+
+      const own = await deps.cashService.getOrCreateEmployeeCashAccount(user);
+      const kb = new InlineKeyboard()
+        .text('🌅 Boshlang‘ich qoldiq kiritish', `cash:open:${own.id}`)
+        .row()
+        .text('➕ Kassaga kirim', `cash:inflow:${own.id}`);
+
+      await ctx.reply(lines.join('\n'), { parse_mode: 'Markdown', reply_markup: kb });
+    } catch (err) {
+      await ctx.reply(formatErrorForUser(err));
+    }
+  });
+
+  composer.callbackQuery(/^cash:(open|inflow):(.+)$/, async (ctx) => {
+    const mode = ctx.match[1]!;
+    const cashAccountId = ctx.match[2]!;
+    setPendingStep(ctx.from.id, {
+      action: mode === 'open' ? 'CASH_OPENING_BALANCE' : 'CASH_MANUAL_INFLOW',
+      cashAccountId,
+    });
+    await ctx.answerCallbackQuery();
+    await ctx.reply(
+      mode === 'open'
+        ? '🌅 Ertalabki boshlang‘ich qoldiq summasini kiriting (masalan: `100000 Qaytim puli`):'
+        : '➕ Kassaga kirim summasi va izohini kiriting (masalan: `200000 Qo‘shimcha kirim`):',
+      { parse_mode: 'Markdown' }
+    );
+  });
+
+  // 💰 To‘lovlar
+  composer.hears(MENU_LABELS.PAYMENTS, async (ctx) => {
+    const user = ctx.authUser!;
+    const range = getDayRange(new Date());
+    const breakdown = await deps.paymentService.getRevenueBreakdown(user, range);
+    const clickSummary = await deps.paymentService.getClickSummary(user, range);
+
+    const kb = new InlineKeyboard()
+      .text('💵 Naqd — Posilka (COD)', 'pay:PAYMENT_CASH_COD')
+      .row()
+      .text('💵 Naqd — Yetkazib berish', 'pay:PAYMENT_CASH_DELIVERY')
+      .text('💵 Naqd — Xizmat haqi', 'pay:PAYMENT_CASH_SERVICE')
+      .row()
+      .text('💳 Click — Posilka (COD)', 'pay:PAYMENT_CLICK_COD')
+      .row()
+      .text('💳 Click — Yetkazib berish', 'pay:PAYMENT_CLICK_DELIVERY')
+      .text('💳 Click — Xizmat haqi', 'pay:PAYMENT_CLICK_SERVICE');
+
+    await ctx.reply(
+      `💰 *Bugungi to‘lovlar*\n\n` +
+        `• Naqd jami: ${formatUzs(breakdown.cashGross)}\n` +
+        `• Click jami (kompaniya hisobi): ${formatUzs(clickSummary.netClickRevenue)}\n` +
+        `• Posilka COD (daromad emas): ${formatUzs(breakdown.parcelCodTotal)}\n` +
+        `• Filial xizmat daromadi: ${formatUzs(breakdown.serviceIncomeTotal)}\n\n` +
+        `Yangi to‘lov kiritish uchun turini tanlang:`,
+      { parse_mode: 'Markdown', reply_markup: kb }
+    );
+  });
+
+  composer.callbackQuery(/^pay:(PAYMENT_.+)$/, async (ctx) => {
+    const action = ctx.match[1] as PendingActionType;
+    setPendingStep(ctx.from.id, { action });
+    await ctx.answerCallbackQuery();
+    await ctx.reply(
+      'Summa va izohni kiriting (masalan: `85000 Posilka #123`):\nBekor qilish uchun /cancel yuboring.',
+      { parse_mode: 'Markdown' }
+    );
+  });
+
+  // 🧾 Xarajatlar
+  composer.hears(MENU_LABELS.EXPENSES, async (ctx) => {
+    const user = ctx.authUser!;
+    const personalDebt = await deps.expenseService.getEmployeePersonalDebtTotal(user);
+    const kb = new InlineKeyboard()
+      .text('🏢 Filial kassasidan (Naqd)', 'exp:EXPENSE_BRANCH_CASH')
+      .row()
+      .text('👤 Shaxsiy mablag‘imdan', 'exp:EXPENSE_PERSONAL');
+
+    await ctx.reply(
+      `🧾 *Xarajat kiritish*\n\n` +
+        `👤 Sizning qoplanmagan shaxsiy xarajatingiz: *${formatUzs(personalDebt)}*\n\n` +
+        `Har bir xarajatni darhol kiriting — shunda kun oxirida kassa to‘g‘ri chiqadi.\n` +
+        `Xarajat qaysi manbadan qilindi?`,
+      { parse_mode: 'Markdown', reply_markup: kb }
+    );
+  });
+
+  composer.callbackQuery(/^exp:(EXPENSE_.+)$/, async (ctx) => {
+    const user = ctx.authUser!;
+    const action = ctx.match[1] as PendingActionType;
+    let cashAccountId: string | undefined;
+
+    if (action === 'EXPENSE_BRANCH_CASH') {
+      const own = await deps.cashService.getOrCreateEmployeeCashAccount(user);
+      cashAccountId = own.id;
+    }
+
+    setPendingStep(ctx.from.id, { action, cashAccountId });
+    await ctx.answerCallbackQuery();
+    await ctx.reply(
+      'Summa, xarajat turi va izohni kiriting (masalan: `45000 Transport taksi`):\nBekor qilish uchun /cancel yuboring.',
+      { parse_mode: 'Markdown' }
+    );
+  });
+
+  // 🔄 Pul o'tkazmalari
+  composer.hears(MENU_LABELS.TRANSFERS, async (ctx) => {
+    const user = ctx.authUser!;
+    try {
+      const own = await deps.cashService.getOrCreateEmployeeCashAccount(user);
+      const main = await deps.cashService.getBranchMainCashAccount(user.branchId);
+
+      if (own.id === main.id) {
+        await ctx.reply('Sizning kassangiz allaqachon filial asosiy kassasi hisoblanadi.');
+        return;
+      }
+
+      const kb = new InlineKeyboard().text(
+        `➡️ ${main.name}ga topshirish`,
+        `trf:${own.id}:${main.id}`
+      );
+
+      await ctx.reply(
+        `🔄 *Pul o‘tkazmalari*\n\nKassangizdan filial umumiy kassasiga naqd pul topshirishingiz mumkin.`,
+        { parse_mode: 'Markdown', reply_markup: kb }
+      );
+    } catch (err) {
+      await ctx.reply(formatErrorForUser(err));
+    }
+  });
+
+  composer.callbackQuery(/^trf:([^:]+):([^:]+)$/, async (ctx) => {
+    const fromId = ctx.match[1]!;
+    const toId = ctx.match[2]!;
+    setPendingStep(ctx.from.id, {
+      action: 'TRANSFER_TO_MAIN',
+      cashAccountId: fromId,
+      toAccountId: toId,
+    });
+    await ctx.answerCallbackQuery();
+    await ctx.reply(
+      'O‘tkaziladigan summa va izohni kiriting (masalan: `500000 Kassa topshirildi`):\nBekor qilish uchun /cancel yuboring.',
+      { parse_mode: 'Markdown' }
+    );
+  });
+
+  // 🕒 Kun yakuni
+  composer.hears(MENU_LABELS.DAILY_CLOSING, async (ctx) => {
+    const user = ctx.authUser!;
+    try {
+      const own = await deps.cashService.getOrCreateEmployeeCashAccount(user);
+      const preview = await deps.dailyClosingService.previewClosing(user, own.id);
+
+      const kb = new InlineKeyboard().text(
+        '✅ Amaldagi qoldiqni kiritish va yopish',
+        `close:${own.id}`
+      );
+
+      await ctx.reply(
+        `🕒 *Kun yakuni (oldindan hisob-kitob)*\n\n` +
+          `• Boshlang‘ich qoldiq: ${formatUzs(preview.openingBalance)}\n` +
+          `• Naqd tushum: ${formatUzs(preview.cashRevenue)}\n` +
+          `• Click tushumi: ${formatUzs(preview.clickRevenue)}\n` +
+          `• Kirimlar: ${formatUzs(preview.cashInflows)}\n` +
+          `• Xarajatlar: ${formatUzs(preview.cashExpenses)}\n` +
+          `• O‘tkazmalar: ${formatUzs(preview.transfersOut)}\n` +
+          `• Qaytarishlar: ${formatUzs(preview.refundsOut)}\n` +
+          `• Posilka COD: ${formatUzs(preview.parcelCodTotal)}\n` +
+          `• Xizmat daromadi: ${formatUzs(preview.serviceIncome)}\n` +
+          `• *Kutilayotgan naqd qoldiq:* ${formatUzs(preview.expectedBalance)}`,
+        { parse_mode: 'Markdown', reply_markup: kb }
+      );
+    } catch (err) {
+      await ctx.reply(formatErrorForUser(err));
+    }
+  });
+
+  composer.callbackQuery(/^close:(.+)$/, async (ctx) => {
+    const cashAccountId = ctx.match[1]!;
+    setPendingStep(ctx.from.id, { action: 'DAILY_CLOSING_SUBMIT', cashAccountId });
+    await ctx.answerCallbackQuery();
+    await ctx.reply(
+      'Sanalgan amaldagi naqd pul summasini kiriting (agar farq bo‘lsa, izoh ham yozing, masalan: `450000` yoki `445000 Qaytim yetmadi`):\nBekor qilish uchun /cancel yuboring.',
+      { parse_mode: 'Markdown' }
+    );
+  });
+
+  composer.callbackQuery(/^close_rev:(APPROVED|REJECTED):(.+)$/, requireRole('ADMIN'), async (ctx) => {
+    const decision = ctx.match[1] as 'APPROVED' | 'REJECTED';
+    const closingId = ctx.match[2]!;
+    try {
+      const updated = await deps.dailyClosingService.reviewClosing(
+        ctx.authUser!,
+        closingId,
+        decision
+      );
+      await ctx.answerCallbackQuery({
+        text: decision === 'APPROVED' ? 'Tasdiqlandi!' : 'Rad etildi!',
+      });
+      await ctx.reply(
+        `✅ Kunlik yopilish (${updated.id}) holati: *${decision === 'APPROVED' ? 'TASDIQLANDI' : 'RAD ETILDI'}*`,
+        { parse_mode: 'Markdown' }
+      );
+    } catch (err) {
+      await ctx.answerCallbackQuery({ text: 'Xatolik', show_alert: true });
+      await ctx.reply(formatErrorForUser(err));
+    }
+  });
+
+  composer.command('cancel', async (ctx) => {
+    if (ctx.from) {
+      clearPendingStep(ctx.from.id);
+    }
+    await ctx.reply('Amal bekor qilindi.');
+  });
+
+  // Handle text input for active step
+  composer.on('message:text', async (ctx, next) => {
+    const step = getPendingStep(ctx.from.id);
+    if (!step) {
+      await next();
+      return;
+    }
+
+    const user = ctx.authUser!;
+    const text = ctx.message.text;
+
+    try {
+      const { amount, note } = parseAmountAndNote(text);
+
+      if (step.action.startsWith('PAYMENT_')) {
+        const method: PaymentMethod = step.action.includes('CLICK') ? 'CLICK' : 'CASH';
+        let category: PaymentCategory = 'PARCEL_COD';
+        if (step.action.endsWith('_DELIVERY')) category = 'DELIVERY_FEE';
+        if (step.action.endsWith('_SERVICE')) category = 'SERVICE_FEE';
+
+        const payment = await deps.paymentService.recordPayment(user, {
+          amount,
+          method,
+          category,
+          note: note || undefined,
+        });
+        clearPendingStep(ctx.from.id);
+        await ctx.reply(
+          `✅ To‘lov saqlandi!\n• Summa: ${formatUzs(payment.amount)}\n• Usul: ${payment.method}\n• Kategoriya: ${payment.category}`
+        );
+        return;
+      }
+
+      if (step.action === 'EXPENSE_BRANCH_CASH' || step.action === 'EXPENSE_PERSONAL') {
+        const [category = 'Boshqa', ...rest] = note.split(/\s+/).filter(Boolean);
+        const expense = await deps.expenseService.recordExpense(user, {
+          amount,
+          category,
+          source: step.action === 'EXPENSE_PERSONAL' ? 'EMPLOYEE_PERSONAL' : 'BRANCH_CASH',
+          paymentMethod: 'CASH',
+          cashAccountId: step.cashAccountId,
+          note: rest.join(' ') || note || undefined,
+        });
+        clearPendingStep(ctx.from.id);
+        await ctx.reply(
+          `✅ Xarajat qayd etildi!\n• Summa: ${formatUzs(expense.amount)}\n• Turi: ${expense.category}\n• Manba: ${expense.isPersonalDebt ? 'Shaxsiy mablag‘ (qarzdorlik)' : 'Filial kassasi'}`
+        );
+        return;
+      }
+
+      if (step.action === 'TRANSFER_TO_MAIN' && step.cashAccountId && step.toAccountId) {
+        const trf = await deps.cashService.transferCash(user, {
+          fromAccountId: step.cashAccountId,
+          toAccountId: step.toAccountId,
+          amount,
+          note: note || undefined,
+        });
+        clearPendingStep(ctx.from.id);
+        await ctx.reply(
+          `✅ Pul o‘tkazmasi bajarildi!\n• Summa: ${formatUzs(trf.amount)}\n• ID: ${trf.transferRef}`
+        );
+        return;
+      }
+
+      if (step.action === 'CASH_OPENING_BALANCE' && step.cashAccountId) {
+        const tx = await deps.cashService.recordOpeningBalance(user, {
+          cashAccountId: step.cashAccountId,
+          amount,
+          note: note || undefined,
+        });
+        clearPendingStep(ctx.from.id);
+        await ctx.reply(`✅ Boshlang‘ich qoldiq kiritildi: ${formatUzs(tx.amount)}`);
+        return;
+      }
+
+      if (step.action === 'CASH_MANUAL_INFLOW' && step.cashAccountId) {
+        const tx = await deps.cashService.recordManualInflow(user, {
+          cashAccountId: step.cashAccountId,
+          amount,
+          note: note || 'Qo‘lda kiritilgan kirim',
+        });
+        clearPendingStep(ctx.from.id);
+        await ctx.reply(`✅ Kassaga kirim qo‘shildi: ${formatUzs(tx.amount)}`);
+        return;
+      }
+
+      if (step.action === 'DAILY_CLOSING_SUBMIT' && step.cashAccountId) {
+        const closing = await deps.dailyClosingService.submitClosing(user, {
+          cashAccountId: step.cashAccountId,
+          actualBalance: amount,
+          employeeNote: note || undefined,
+        });
+        clearPendingStep(ctx.from.id);
+
+        const diffText = closing.shortageAmount.gt(ZERO)
+          ? `⚠️ Kamomad: ${formatUzs(closing.shortageAmount)}`
+          : closing.surplusAmount.gt(ZERO)
+            ? `ℹ️ Ortiqcha pul: ${formatUzs(closing.surplusAmount)}`
+            : `✅ To‘g‘ri chiqdi (farq: 0 so‘m)`;
+
+        const bossReportText =
+          `📋 *KUNLIK KASSA HISOBOTI*\n` +
+          `👤 Xodim: *${user.fullName}*\n` +
+          `📅 Sana: ${closing.closingDate.toISOString().slice(0, 10)}\n\n` +
+          `• Boshlang‘ich qoldiq: ${formatUzs(closing.openingBalance)}\n` +
+          `• ➕ Naqd tushum: ${formatUzs(closing.cashRevenue)}\n` +
+          `• ➕ Kirimlar: ${formatUzs(closing.cashInflows)}\n` +
+          `• ➖ Naqd xarajatlar: ${formatUzs(closing.cashExpenses)}\n` +
+          `• ➖ Qaytarishlar: ${formatUzs(closing.refundsOut)}\n` +
+          `• ➖ Topshirilgan/o‘tkazilgan: ${formatUzs(closing.transfersOut)}\n\n` +
+          `💰 *KASSADA BO‘LISHI KERAK:* ${formatUzs(closing.expectedBalance)}\n` +
+          `💵 *SANALGAN AMALDAGI PUL:* ${formatUzs(closing.actualBalance)}\n` +
+          `⚖️ *NATIJA:* ${diffText}\n\n` +
+          `💳 Click tushumi (kompaniya hisobida): ${formatUzs(closing.clickRevenue)}\n` +
+          `📦 Posilka COD jami: ${formatUzs(closing.parcelCodTotal)}\n` +
+          `💼 Xizmat daromadi: ${formatUzs(closing.serviceIncome)}` +
+          (closing.employeeNote ? `\n📝 Izoh: ${closing.employeeNote}` : '');
+
+        await ctx.reply(
+          `${bossReportText}\n\n_Ushbu hisobotni boshliqqa uzatishingiz mumkin. Administratorlarga ham yuborildi._`,
+          { parse_mode: 'Markdown' }
+        );
+
+        // Notify active branch admins automatically (except self)
+        try {
+          const branchUsers = await deps.userService.listBranchUsers({
+            ...user,
+            role: 'ADMIN',
+          });
+          const reviewKb = new InlineKeyboard()
+            .text('✅ Tasdiqlash', `close_rev:APPROVED:${closing.id}`)
+            .text('❌ Rad etish', `close_rev:REJECTED:${closing.id}`);
+
+          for (const admin of branchUsers) {
+            if (admin.role === 'ADMIN' && admin.isActive && admin.telegramId !== user.telegramId) {
+              await ctx.api.sendMessage(admin.telegramId.toString(), bossReportText, {
+                parse_mode: 'Markdown',
+                reply_markup: reviewKb,
+              });
+            }
+          }
+        } catch {
+          // Non-fatal if admin notification fails
+        }
+        return;
+      }
+    } catch (err) {
+      await ctx.reply(formatErrorForUser(err));
+    }
+  });
+
+  return composer;
+}

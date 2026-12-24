@@ -1,0 +1,90 @@
+import { Composer, InlineKeyboard } from 'grammy';
+import { BotContext } from '../../types/bot';
+import { MENU_LABELS } from '../keyboards/main-menu';
+import { requireRole } from '../middlewares/rbac';
+import { FinanceAiService } from '../../ai/finance/finance-ai.service';
+import { DirectorAiService } from '../../ai/director/director-ai.service';
+import { ParcelAiService } from '../../ai/parcel/parcel-ai.service';
+import { AlertAiService } from '../../ai/alerts/alert-ai.service';
+import {
+  clearPendingStep,
+  getPendingStep,
+  setPendingStep,
+} from '../scenes/conversation-state';
+
+export interface AiHandlerDeps {
+  financeAi: FinanceAiService;
+  directorAi: DirectorAiService;
+  parcelAi: ParcelAiService;
+  alertAi: AlertAiService;
+}
+
+export function createAiHandlers(deps: AiHandlerDeps): Composer<BotContext> {
+  const composer = new Composer<BotContext>();
+
+  composer.hears(MENU_LABELS.AI_ASSISTANT, requireRole('ADMIN'), async (ctx) => {
+    const kb = new InlineKeyboard()
+      .text('📊 Finance AI tahlili', 'ai:finance')
+      .text('💬 Director AI (Savol)', 'ai:director')
+      .row()
+      .text('📦 Parcel AI', 'ai:parcel')
+      .text('🚨 Alert AI', 'ai:alerts');
+
+    await ctx.reply(
+      '🤖 *UCHAR EXPRESS AI Yordamchi*\n\n' +
+        '_Eslatma: AI faqat bazadagi real ma’lumotlarni tahlil qiladi va hech qachon moliyaviy yozuvlarni o‘zgartirmaydi._\n\n' +
+        'Bo‘limni tanlang:',
+      { parse_mode: 'Markdown', reply_markup: kb }
+    );
+  });
+
+  composer.callbackQuery('ai:finance', requireRole('ADMIN'), async (ctx) => {
+    await ctx.answerCallbackQuery();
+    const res = await deps.financeAi.analyzeBranchFinance(ctx.authUser!, 'DAILY');
+    await ctx.reply(res.summaryText, { parse_mode: 'Markdown' });
+  });
+
+  composer.callbackQuery('ai:director', requireRole('ADMIN'), async (ctx) => {
+    setPendingStep(ctx.from.id, { action: 'AI_DIRECTOR_QUESTION' });
+    await ctx.answerCallbackQuery();
+    await ctx.reply(
+      'Savolingizni yozing (masalan: _Bugun qancha pul tushdi?_ yoki _Qaysi kassada farq bor?_):\nBekor qilish: /cancel',
+      { parse_mode: 'Markdown' }
+    );
+  });
+
+  composer.callbackQuery('ai:parcel', requireRole('ADMIN'), async (ctx) => {
+    await ctx.answerCallbackQuery();
+    const res = await deps.parcelAi.analyzeParcels(ctx.authUser!);
+    await ctx.reply(res.notificationListText, { parse_mode: 'Markdown' });
+  });
+
+  composer.callbackQuery('ai:alerts', requireRole('ADMIN'), async (ctx) => {
+    await ctx.answerCallbackQuery();
+    const alerts = await deps.alertAi.checkAlerts(ctx.authUser!);
+    if (alerts.length === 0) {
+      await ctx.reply('✅ Hozircha muhim ogohlantirishlar yo‘q.');
+      return;
+    }
+    const text = alerts
+      .map((a) => `• [${a.severity}] ${a.message}`)
+      .join('\n');
+    await ctx.reply(`🚨 *Alert AI ogohlantirishlari:*\n\n${text}`, {
+      parse_mode: 'Markdown',
+    });
+  });
+
+  composer.on('message:text', async (ctx, next) => {
+    const step = getPendingStep(ctx.from.id);
+    if (!step || step.action !== 'AI_DIRECTOR_QUESTION') {
+      await next();
+      return;
+    }
+
+    clearPendingStep(ctx.from.id);
+    const res = await deps.directorAi.ask(ctx.authUser!, ctx.message.text);
+    await ctx.reply(res.answer, { parse_mode: 'Markdown' });
+  });
+
+  return composer;
+}

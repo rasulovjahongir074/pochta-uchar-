@@ -1,0 +1,303 @@
+import http, { IncomingMessage, Server, ServerResponse } from 'node:http';
+import { getLogger } from '../utils/logger';
+import { AuthUser } from '../types/bot';
+import { ReportService } from '../modules/reports/report.service';
+import { ParcelRecordService } from '../modules/parcel-records/parcel-record.service';
+import { UserService } from '../modules/users/user.service';
+import { CashService } from '../modules/cash/cash.service';
+import { ExpenseRepository, ExpenseService } from '../modules/expenses/expense.service';
+import { DailyClosingRepository, DailyClosingService } from '../accounting/closing/daily-closing.service';
+import {
+  ADMIN_COOKIE_NAME,
+  createSessionToken,
+  parseCookies,
+  verifySessionToken,
+} from './web-auth';
+import { renderDashboardPage, renderLoginPage } from './dashboard-view';
+
+export interface HealthCheckDeps {
+  checkDb: () => Promise<boolean>;
+}
+
+export interface AppServerDeps extends HealthCheckDeps {
+  botToken: string;
+  adminWebPassword: string;
+  sessionSecret: string;
+  branchId: string;
+  branchName: string;
+  adminUserFallback: () => Promise<AuthUser | null>;
+  reportService: ReportService;
+  parcelRecordService: ParcelRecordService;
+  userService: UserService;
+  cashService: CashService;
+  expenseService: ExpenseService;
+  expenseRepo: ExpenseRepository;
+  dailyClosingService: DailyClosingService;
+  dailyClosingRepo: DailyClosingRepository;
+}
+
+async function readBody(req: IncomingMessage): Promise<string> {
+  const chunks: Buffer[] = [];
+  for await (const chunk of req) {
+    chunks.push(typeof chunk === 'string' ? Buffer.from(chunk) : chunk);
+  }
+  return Buffer.concat(chunks).toString('utf8');
+}
+
+function sendJson(res: ServerResponse, statusCode: number, data: unknown): void {
+  res.writeHead(statusCode, { 'Content-Type': 'application/json; charset=utf-8' });
+  res.end(JSON.stringify(data, (_k, v) => (typeof v === 'bigint' ? v.toString() : v)));
+}
+
+function sendHtml(res: ServerResponse, statusCode: number, html: string): void {
+  res.writeHead(statusCode, { 'Content-Type': 'text/html; charset=utf-8' });
+  res.end(html);
+}
+
+export function createHealthServer(deps: HealthCheckDeps): Server {
+  const logger = getLogger();
+
+  return http.createServer(async (req: IncomingMessage, res: ServerResponse) => {
+    if (req.method === 'GET' && req.url === '/health') {
+      try {
+        const dbConnected = await deps.checkDb();
+        const statusCode = dbConnected ? 200 : 503;
+
+        sendJson(res, statusCode, {
+          status: dbConnected ? 'ok' : 'degraded',
+          service: 'uchar-express-ai',
+          database: dbConnected ? 'connected' : 'disconnected',
+          timestamp: new Date().toISOString(),
+        });
+      } catch (error) {
+        logger.error({ err: error }, 'Health check failed');
+        sendJson(res, 500, {
+          status: 'error',
+          service: 'uchar-express-ai',
+          database: 'error',
+          timestamp: new Date().toISOString(),
+        });
+      }
+      return;
+    }
+
+    sendJson(res, 404, { error: 'Not Found' });
+  });
+}
+
+export function createAppServer(deps: AppServerDeps): Server {
+  const logger = getLogger();
+
+  return http.createServer(async (req: IncomingMessage, res: ServerResponse) => {
+    const parsedUrl = new URL(req.url ?? '/', 'http://localhost');
+    const pathname = parsedUrl.pathname;
+
+    try {
+      // 1. Health check (public for Render/UptimeRobot)
+      if (req.method === 'GET' && pathname === '/health') {
+        const dbConnected = await deps.checkDb();
+        sendJson(res, dbConnected ? 200 : 503, {
+          status: dbConnected ? 'ok' : 'degraded',
+          service: 'uchar-express-ai',
+          database: dbConnected ? 'connected' : 'disconnected',
+          timestamp: new Date().toISOString(),
+        });
+        return;
+      }
+
+      // 2. Login & Logout
+      if (req.method === 'POST' && pathname === '/api/login') {
+        const raw = await readBody(req);
+        const params = new URLSearchParams(raw);
+        const password = params.get('password') ?? '';
+
+        if (password !== deps.adminWebPassword) {
+          sendHtml(res, 401, renderLoginPage('Parol noto‘g‘ri!'));
+          return;
+        }
+
+        const token = createSessionToken(deps.sessionSecret);
+        res.writeHead(302, {
+          Location: '/',
+          'Set-Cookie': `${ADMIN_COOKIE_NAME}=${encodeURIComponent(token)}; HttpOnly; SameSite=Lax; Path=/; Max-Age=86400`,
+        });
+        res.end();
+        return;
+      }
+
+      if (req.method === 'POST' && pathname === '/api/logout') {
+        res.writeHead(302, {
+          Location: '/',
+          'Set-Cookie': `${ADMIN_COOKIE_NAME}=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0`,
+        });
+        res.end();
+        return;
+      }
+
+      const cookies = parseCookies(req);
+      const isAuthed = verifySessionToken(deps.sessionSecret, cookies[ADMIN_COOKIE_NAME]);
+
+      // 3. Root HTML page (Admin Login or Admin Dashboard)
+      if (req.method === 'GET' && pathname === '/') {
+        if (!isAuthed) {
+          sendHtml(res, 200, renderLoginPage());
+          return;
+        }
+        sendHtml(res, 200, renderDashboardPage(deps.branchName));
+        return;
+      }
+
+      // 4. Protected Admin API routes
+      if (pathname.startsWith('/api/admin/')) {
+        if (!isAuthed) {
+          sendJson(res, 401, { error: 'Unauthorized: Administrator kirishi talab qilinadi.' });
+          return;
+        }
+
+        const adminActor = await deps.adminUserFallback();
+        if (!adminActor) {
+          sendJson(res, 500, { error: 'Administrator foydalanuvchi bazada topilmadi.' });
+          return;
+        }
+
+        if (req.method === 'GET' && pathname === '/api/admin/overview') {
+          const periodParam = (parsedUrl.searchParams.get('period') ?? 'DAILY').toUpperCase();
+          const period =
+            periodParam === 'WEEKLY' || periodParam === 'MONTHLY' ? periodParam : 'DAILY';
+
+          const now = new Date();
+          const thirtyDaysAgo = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000);
+          const todayStart = new Date(
+            Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate())
+          );
+
+          const [report, zakasReport, expenses, closings, employees] = await Promise.all([
+            deps.reportService.generateReport(adminActor, period),
+            deps.parcelRecordService.getAdminReport(adminActor),
+            deps.expenseRepo.listBranchExpenses(adminActor.branchId, {
+              from: thirtyDaysAgo,
+              to: now,
+            }),
+            deps.dailyClosingRepo.listByBranchAndDate(adminActor.branchId, todayStart),
+            deps.userService.listBranchUsers(adminActor),
+          ]);
+
+          sendJson(res, 200, { report, zakasReport, expenses, closings, employees });
+          return;
+        }
+
+        if (req.method === 'GET' && pathname === '/api/admin/export') {
+          const periodParam = (parsedUrl.searchParams.get('period') ?? 'DAILY').toUpperCase();
+          const period =
+            periodParam === 'WEEKLY' || periodParam === 'MONTHLY' ? periodParam : 'DAILY';
+          const report = await deps.reportService.generateReport(adminActor, period);
+          const csv = deps.reportService.exportReportToCsv(report);
+          res.writeHead(200, {
+            'Content-Type': 'text/csv; charset=utf-8',
+            'Content-Disposition': `attachment; filename="uchar-express-${period.toLowerCase()}.csv"`,
+          });
+          res.end(csv);
+          return;
+        }
+
+        if (req.method === 'GET' && pathname.startsWith('/api/admin/photo/')) {
+          const fileId = decodeURIComponent(pathname.replace('/api/admin/photo/', ''));
+          const fileMetaRes = await fetch(
+            `https://api.telegram.org/bot${deps.botToken}/getFile?file_id=${encodeURIComponent(fileId)}`
+          );
+          const fileMeta = (await fileMetaRes.json()) as {
+            ok: boolean;
+            result?: { file_path?: string };
+          };
+          if (!fileMeta.ok || !fileMeta.result?.file_path) {
+            sendJson(res, 404, { error: 'Rasm topilmadi' });
+            return;
+          }
+          const imgRes = await fetch(
+            `https://api.telegram.org/file/bot${deps.botToken}/${fileMeta.result.file_path}`
+          );
+          const buf = Buffer.from(await imgRes.arrayBuffer());
+          res.writeHead(200, {
+            'Content-Type': imgRes.headers.get('content-type') ?? 'image/jpeg',
+            'Cache-Control': 'private, max-age=3600',
+          });
+          res.end(buf);
+          return;
+        }
+
+        if (req.method === 'POST' && pathname === '/api/admin/employees') {
+          const body = JSON.parse(await readBody(req)) as {
+            telegramId?: string;
+            fullName?: string;
+            phone?: string;
+          };
+          const created = await deps.userService.registerEmployee(adminActor, {
+            telegramId: body.telegramId ?? '',
+            fullName: body.fullName ?? '',
+            phone: body.phone || null,
+            role: 'EMPLOYEE',
+          });
+          await deps.cashService.getOrCreateEmployeeCashAccount(created);
+          sendJson(res, 201, created);
+          return;
+        }
+
+        const toggleMatch = pathname.match(/^\/api\/admin\/employees\/([^/]+)\/toggle$/);
+        if (req.method === 'POST' && toggleMatch) {
+          const body = JSON.parse(await readBody(req)) as { isActive?: boolean };
+          const updated = await deps.userService.setActiveStatus(
+            adminActor,
+            toggleMatch[1]!,
+            Boolean(body.isActive)
+          );
+          sendJson(res, 200, updated);
+          return;
+        }
+
+        const expApproveMatch = pathname.match(/^\/api\/admin\/expenses\/([^/]+)\/approve$/);
+        if (req.method === 'POST' && expApproveMatch) {
+          const updated = await deps.expenseService.approveExpense(
+            adminActor,
+            expApproveMatch[1]!
+          );
+          sendJson(res, 200, updated);
+          return;
+        }
+
+        const expReimburseMatch = pathname.match(/^\/api\/admin\/expenses\/([^/]+)\/reimburse$/);
+        if (req.method === 'POST' && expReimburseMatch) {
+          const mainCash = await deps.cashService.getBranchMainCashAccount(adminActor.branchId);
+          const updated = await deps.expenseService.reimbursePersonalExpense(
+            adminActor,
+            expReimburseMatch[1]!,
+            mainCash.id
+          );
+          sendJson(res, 200, updated);
+          return;
+        }
+
+        const closeReviewMatch = pathname.match(/^\/api\/admin\/closings\/([^/]+)\/review$/);
+        if (req.method === 'POST' && closeReviewMatch) {
+          const body = JSON.parse(await readBody(req)) as {
+            decision?: 'APPROVED' | 'REJECTED';
+            adminNote?: string;
+          };
+          const updated = await deps.dailyClosingService.reviewClosing(
+            adminActor,
+            closeReviewMatch[1]!,
+            body.decision === 'REJECTED' ? 'REJECTED' : 'APPROVED',
+            body.adminNote
+          );
+          sendJson(res, 200, updated);
+          return;
+        }
+      }
+
+      sendJson(res, 404, { error: 'Not Found' });
+    } catch (err) {
+      logger.error({ err, pathname }, 'Web server request error');
+      const msg = err instanceof Error ? err.message : 'Server xatoligi';
+      sendJson(res, 400, { error: msg.replace(/^[A-Z_]+:\s*/, '') });
+    }
+  });
+}
