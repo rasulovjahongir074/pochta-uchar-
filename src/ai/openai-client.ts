@@ -67,6 +67,7 @@ export class OpenAiClient implements LlmClient {
         model: effectiveModel,
         messages,
         temperature: 0.1,
+        max_tokens: 500,
         ...(options?.jsonMode ? { response_format: { type: 'json_object' } } : {}),
       }),
     });

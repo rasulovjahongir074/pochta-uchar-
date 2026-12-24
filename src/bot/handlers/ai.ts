@@ -19,6 +19,11 @@ export interface AiHandlerDeps {
   alertAi: AlertAiService;
 }
 
+function formatAiError(err: unknown): string {
+  const msg = err instanceof Error ? err.message : 'AI xizmatida xatolik yuz berdi.';
+  return `❌ ${msg.replace(/^[A-Z_]+:\s*/, '')}`;
+}
+
 export function createAiHandlers(deps: AiHandlerDeps): Composer<BotContext> {
   const composer = new Composer<BotContext>();
 
@@ -40,8 +45,12 @@ export function createAiHandlers(deps: AiHandlerDeps): Composer<BotContext> {
 
   composer.callbackQuery('ai:finance', requireRole('ADMIN'), async (ctx) => {
     await ctx.answerCallbackQuery();
-    const res = await deps.financeAi.analyzeBranchFinance(ctx.authUser!, 'DAILY');
-    await ctx.reply(res.summaryText, { parse_mode: 'Markdown' });
+    try {
+      const res = await deps.financeAi.analyzeBranchFinance(ctx.authUser!, 'DAILY');
+      await ctx.reply(res.summaryText);
+    } catch (err) {
+      await ctx.reply(formatAiError(err));
+    }
   });
 
   composer.callbackQuery('ai:director', requireRole('ADMIN'), async (ctx) => {
@@ -55,23 +64,27 @@ export function createAiHandlers(deps: AiHandlerDeps): Composer<BotContext> {
 
   composer.callbackQuery('ai:parcel', requireRole('ADMIN'), async (ctx) => {
     await ctx.answerCallbackQuery();
-    const res = await deps.parcelAi.analyzeParcels(ctx.authUser!);
-    await ctx.reply(res.notificationListText, { parse_mode: 'Markdown' });
+    try {
+      const res = await deps.parcelAi.analyzeParcels(ctx.authUser!);
+      await ctx.reply(res.notificationListText);
+    } catch (err) {
+      await ctx.reply(formatAiError(err));
+    }
   });
 
   composer.callbackQuery('ai:alerts', requireRole('ADMIN'), async (ctx) => {
     await ctx.answerCallbackQuery();
-    const alerts = await deps.alertAi.checkAlerts(ctx.authUser!);
-    if (alerts.length === 0) {
-      await ctx.reply('✅ Hozircha muhim ogohlantirishlar yo‘q.');
-      return;
+    try {
+      const alerts = await deps.alertAi.checkAlerts(ctx.authUser!);
+      if (alerts.length === 0) {
+        await ctx.reply('✅ Hozircha muhim ogohlantirishlar yo‘q.');
+        return;
+      }
+      const text = alerts.map((a) => `• [${a.severity}] ${a.message}`).join('\n');
+      await ctx.reply(`🚨 Alert AI ogohlantirishlari:\n\n${text}`);
+    } catch (err) {
+      await ctx.reply(formatAiError(err));
     }
-    const text = alerts
-      .map((a) => `• [${a.severity}] ${a.message}`)
-      .join('\n');
-    await ctx.reply(`🚨 *Alert AI ogohlantirishlari:*\n\n${text}`, {
-      parse_mode: 'Markdown',
-    });
   });
 
   composer.on('message:text', async (ctx, next) => {
@@ -82,8 +95,12 @@ export function createAiHandlers(deps: AiHandlerDeps): Composer<BotContext> {
     }
 
     clearPendingStep(ctx.from.id);
-    const res = await deps.directorAi.ask(ctx.authUser!, ctx.message.text);
-    await ctx.reply(res.answer, { parse_mode: 'Markdown' });
+    try {
+      const res = await deps.directorAi.ask(ctx.authUser!, ctx.message.text);
+      await ctx.reply(res.answer);
+    } catch (err) {
+      await ctx.reply(formatAiError(err));
+    }
   });
 
   return composer;
