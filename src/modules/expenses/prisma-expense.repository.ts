@@ -23,6 +23,7 @@ export class PrismaExpenseRepository implements ExpenseRepository {
     paymentMethod: PaymentMethod;
     note?: string;
     expenseDate?: Date;
+    receiptFileId?: string;
   }): Promise<ExpenseDTO> {
     return this.prisma.$transaction(async (tx) => {
       const expense = await tx.expense.create({
@@ -37,7 +38,15 @@ export class PrismaExpenseRepository implements ExpenseRepository {
           isPersonalDebt: false,
           note: input.note ?? null,
           expenseDate: input.expenseDate ?? new Date(),
+          ...(input.receiptFileId
+            ? {
+                attachments: {
+                  create: { fileId: input.receiptFileId },
+                },
+              }
+            : {}),
         },
+        include: { attachments: { select: { id: true, fileId: true } } },
       });
 
       await tx.cashTransaction.create({
@@ -70,6 +79,7 @@ export class PrismaExpenseRepository implements ExpenseRepository {
     approvalStatus: ExpenseApprovalStatus;
     note?: string;
     expenseDate?: Date;
+    receiptFileId?: string;
   }): Promise<ExpenseDTO> {
     return this.prisma.expense.create({
       data: {
@@ -84,7 +94,15 @@ export class PrismaExpenseRepository implements ExpenseRepository {
         isPersonalDebt: input.isPersonalDebt,
         note: input.note ?? null,
         expenseDate: input.expenseDate ?? new Date(),
+        ...(input.receiptFileId
+          ? {
+              attachments: {
+                create: { fileId: input.receiptFileId },
+              },
+            }
+          : {}),
       },
+      include: { attachments: { select: { id: true, fileId: true } } },
     });
   }
 
@@ -161,6 +179,7 @@ export class PrismaExpenseRepository implements ExpenseRepository {
             }
           : {}),
       },
+      include: { attachments: { select: { id: true, fileId: true } } },
       orderBy: { expenseDate: 'desc' },
     });
   }

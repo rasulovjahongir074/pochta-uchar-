@@ -4,6 +4,8 @@ import { LlmClient } from '../src/ai/openai-client';
 import { FinanceAiService } from '../src/ai/finance/finance-ai.service';
 import { DirectorAiService } from '../src/ai/director/director-ai.service';
 import { ReceiptOcrService } from '../src/ai/receipt/receipt-ocr.service';
+import { ParcelOcrService } from '../src/ai/receipt/parcel-ocr.service';
+import { getTashkentDateParts } from '../src/modules/notifications/scheduler.service';
 import { ParcelAiService } from '../src/ai/parcel/parcel-ai.service';
 import { AlertAiService } from '../src/ai/alerts/alert-ai.service';
 import { ReportRepository, ReportService } from '../src/modules/reports/report.service';
@@ -269,5 +271,28 @@ describe('AI Modules (Read-Only, Grounded, RBAC)', () => {
       merchant: 'Korzinka',
       receiptNumber: 'CHK-991',
     });
+  });
+
+  it('extracts Parcel OCR fields and computes Tashkent scheduler time accurately', async () => {
+    const mockLlm: LlmClient = {
+      isConfigured: () => true,
+      async complete() {
+        return JSON.stringify({
+          parcelCode: 'ZK-777',
+          trackingNumber: 'UE-777',
+          visibleAmount: '125000',
+        });
+      },
+    };
+
+    const parcelOcr = new ParcelOcrService(mockLlm);
+    const ocrResult = await parcelOcr.extractFromPhotoUrl('https://example.com/zakas.jpg');
+    expect(ocrResult.parcelCode).toBe('ZK-777');
+    expect(ocrResult.visibleAmount).toBe('125000');
+
+    // 15:00 UTC == 20:00 Tashkent (UTC+5)
+    const parts = getTashkentDateParts(new Date('2026-12-24T15:00:00.000Z'));
+    expect(parts.dateKey).toBe('2026-12-24');
+    expect(parts.hour).toBe(20);
   });
 });

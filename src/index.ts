@@ -26,6 +26,8 @@ import { FinanceAiService } from './ai/finance/finance-ai.service';
 import { DirectorAiService } from './ai/director/director-ai.service';
 import { ParcelAiService } from './ai/parcel/parcel-ai.service';
 import { AlertAiService } from './ai/alerts/alert-ai.service';
+import { ParcelOcrService } from './ai/receipt/parcel-ocr.service';
+import { DailyReminderScheduler } from './modules/notifications/scheduler.service';
 import { createBot } from './bot/create-bot';
 import { createAppServer } from './server/health';
 
@@ -70,6 +72,7 @@ async function bootstrap(): Promise<void> {
   const directorAi = new DirectorAiService(reportService, llmClient);
   const parcelAi = new ParcelAiService(parcelRepo);
   const alertAi = new AlertAiService(reportService, expenseRepo, parcelAi);
+  const parcelOcr = new ParcelOcrService(llmClient);
 
   const bot = createBot({
     token: env.BOT_TOKEN,
@@ -86,6 +89,11 @@ async function bootstrap(): Promise<void> {
     directorAi,
     parcelAi,
     alertAi,
+    parcelOcr: {
+      parcelOcr,
+      botToken: env.BOT_TOKEN,
+      isConfigured: () => llmClient.isConfigured(),
+    },
     rateLimitMax: env.RATE_LIMIT_MAX,
     rateLimitWindowMs: env.RATE_LIMIT_WINDOW_MS,
   });
@@ -134,8 +142,16 @@ async function bootstrap(): Promise<void> {
     logger.info({ port: env.PORT }, 'Web dashboard & health server listening');
   });
 
+  const scheduler = new DailyReminderScheduler({
+    prisma,
+    api: bot.api,
+    reportService,
+  });
+  scheduler.start();
+
   const shutdown = async (signal: string): Promise<void> => {
     logger.info({ signal }, 'Shutting down gracefully...');
+    scheduler.stop();
     await bot.stop();
     appServer.close();
     await disconnectPrisma();

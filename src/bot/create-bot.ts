@@ -13,6 +13,7 @@ import { FinanceAiService } from '../ai/finance/finance-ai.service';
 import { DirectorAiService } from '../ai/director/director-ai.service';
 import { ParcelAiService } from '../ai/parcel/parcel-ai.service';
 import { AlertAiService } from '../ai/alerts/alert-ai.service';
+import { ParcelOcrService } from '../ai/receipt/parcel-ocr.service';
 import { createAuthMiddleware } from './middlewares/auth';
 import { createRateLimitMiddleware } from './middlewares/rate-limit';
 import { createStartHandlers } from './handlers/start';
@@ -42,6 +43,11 @@ export interface CreateBotOptions {
   directorAi: DirectorAiService;
   parcelAi: ParcelAiService;
   alertAi: AlertAiService;
+  parcelOcr?: {
+    parcelOcr: ParcelOcrService;
+    botToken: string;
+    isConfigured: () => boolean;
+  };
   rateLimitMax: number;
   rateLimitWindowMs: number;
 }
@@ -64,7 +70,7 @@ export function createBot(options: CreateBotOptions): Bot<BotContext> {
   });
 
   bot.use(createStartHandlers());
-  bot.use(createParcelRecordHandlers(options.parcelRecordService));
+  bot.use(createParcelRecordHandlers(options.parcelRecordService, options.parcelOcr));
   bot.use(
     createParcelCustomerHandlers({
       customerService: options.customerService,

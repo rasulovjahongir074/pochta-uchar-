@@ -4,7 +4,14 @@ import { BotContext } from '../../types/bot';
 import { MENU_LABELS } from '../keyboards/main-menu';
 import { requireRole } from '../middlewares/rbac';
 import { ParcelRecordService } from '../../modules/parcel-records/parcel-record.service';
+import { ParcelOcrService } from '../../ai/receipt/parcel-ocr.service';
 import { formatUzs } from '../../accounting/calculations/money';
+
+export interface ParcelRecordOcrDeps {
+  parcelOcr: ParcelOcrService;
+  botToken: string;
+  isConfigured: () => boolean;
+}
 
 interface ZakasWizardState {
   step: 'WAIT_PHOTO' | 'WAIT_CODE' | 'WAIT_AMOUNT' | 'WAIT_METHOD' | 'WAIT_NOTES';
@@ -38,7 +45,8 @@ function formatError(err: unknown): string {
 }
 
 export function createParcelRecordHandlers(
-  service: ParcelRecordService
+  service: ParcelRecordService,
+  ocrDeps?: ParcelRecordOcrDeps
 ): Composer<BotContext> {
   const composer = new Composer<BotContext>();
 
@@ -80,10 +88,71 @@ export function createParcelRecordHandlers(
 
     state.photoFileId = bestPhoto.file_id;
     state.step = 'WAIT_CODE';
+
+    // Optional AI OCR (never auto-saves; asks employee for confirmation)
+    if (ocrDeps && ocrDeps.isConfigured()) {
+      try {
+        const fileRes = await fetch(
+          `https://api.telegram.org/bot${ocrDeps.botToken}/getFile?file_id=${encodeURIComponent(bestPhoto.file_id)}`
+        );
+        const fileJson = (await fileRes.json()) as {
+          ok: boolean;
+          result?: { file_path?: string };
+        };
+        if (fileJson.ok && fileJson.result?.file_path) {
+          const url = `https://api.telegram.org/file/bot${ocrDeps.botToken}/${fileJson.result.file_path}`;
+          const ocr = await ocrDeps.parcelOcr.extractFromPhotoUrl(url);
+          const detectedId = ocr.parcelCode ?? ocr.trackingNumber;
+          if (detectedId) {
+            const cleanCode = service.normalizeCode(detectedId);
+            const kb = new InlineKeyboard().text(`✅ Ha, shu ID: ${cleanCode}`, `zk_ocr_id:${cleanCode}`);
+            await ctx.reply(
+              `✅ Rasm qabul qilindi.\n\n🤖 *AI rasmdan topdi:*\n` +
+                `• Zakas ID: \`${cleanCode}\`\n` +
+                (ocr.visibleAmount ? `• Ko‘ringan summa: ${ocr.visibleAmount} so‘m\n` : '') +
+                `\nTasdiqlaysizmi yoki boshqa Zakas ID kiriting:`,
+              { parse_mode: 'Markdown', reply_markup: kb }
+            );
+            return;
+          }
+        }
+      } catch {
+        // Fallback to manual entry if OCR fails
+      }
+    }
+
     await ctx.reply(
       '✅ Rasm qabul qilindi.\n\n*2/5.* Zakas ID raqamini kiriting (masalan: `ZK-1024`):',
       { parse_mode: 'Markdown' }
     );
+  });
+
+  composer.callbackQuery(/^zk_ocr_id:(.+)$/, async (ctx) => {
+    const state = getWizard(ctx.from.id);
+    if (!state || state.step !== 'WAIT_CODE') {
+      await ctx.answerCallbackQuery({ text: 'Jarayon eskirgan.' });
+      return;
+    }
+    const candidate = ctx.match[1]!;
+    try {
+      const dup = await service.checkDuplicate(ctx.authUser!, candidate);
+      if (dup.isDuplicate) {
+        await ctx.answerCallbackQuery({ text: 'Bu zakas ID avval kiritilgan!', show_alert: true });
+        await ctx.reply(
+          '⚠️ Bu zakas ID avval ro‘yxatga olingan.\nIltimos, boshqa Zakas ID kiriting yoki /cancel bosing.'
+        );
+        return;
+      }
+      state.parcelCode = service.normalizeCode(candidate);
+      state.step = 'WAIT_AMOUNT';
+      await ctx.answerCallbackQuery({ text: 'Tasdiqlandi!' });
+      await ctx.reply(
+        `✅ Zakas ID: \`${state.parcelCode}\`\n\n*3/5.* Zakas uchun qabul qilingan pul summasini kiriting (agar pul qabul qilinmagan bo‘lsa, \`0\` yozing):`,
+        { parse_mode: 'Markdown' }
+      );
+    } catch (err) {
+      await ctx.reply(formatError(err));
+    }
   });
 
   // 4-qadam: To‘lov turini tanlash

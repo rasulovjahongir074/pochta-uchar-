@@ -112,6 +112,10 @@ export function createAccountingHandlers(deps: AccountingHandlerDeps): Composer<
       .text('💳 Click — Yetkazib berish', 'pay:PAYMENT_CLICK_DELIVERY')
       .text('💳 Click — Xizmat haqi', 'pay:PAYMENT_CLICK_SERVICE');
 
+    if (user.role === 'ADMIN') {
+      kb.row().text('🔄 Click hisoboti bilan solishtirish', 'pay:CLICK_RECONCILE');
+    }
+
     await ctx.reply(
       `💰 *Bugungi to‘lovlar*\n\n` +
         `• Naqd jami: ${formatUzs(breakdown.cashGross)}\n` +
@@ -123,10 +127,21 @@ export function createAccountingHandlers(deps: AccountingHandlerDeps): Composer<
     );
   });
 
-  composer.callbackQuery(/^pay:(PAYMENT_.+)$/, async (ctx) => {
+  composer.callbackQuery(/^pay:(PAYMENT_.+|CLICK_RECONCILE)$/, async (ctx) => {
     const action = ctx.match[1] as PendingActionType;
+    if (action === 'CLICK_RECONCILE' && ctx.authUser?.role !== 'ADMIN') {
+      await ctx.answerCallbackQuery({ text: 'Faqat administrator uchun!', show_alert: true });
+      return;
+    }
     setPendingStep(ctx.from.id, { action });
     await ctx.answerCallbackQuery();
+    if (action === 'CLICK_RECONCILE') {
+      await ctx.reply(
+        '💳 Click ilovasida / bankda bugun haqiqatda tushgan jami summani kiriting (masalan: `450000`):\nBekor qilish: /cancel',
+        { parse_mode: 'Markdown' }
+      );
+      return;
+    }
     await ctx.reply(
       'Summa va izohni kiriting (masalan: `85000 Posilka #123`):\nBekor qilish uchun /cancel yuboring.',
       { parse_mode: 'Markdown' }
@@ -164,9 +179,51 @@ export function createAccountingHandlers(deps: AccountingHandlerDeps): Composer<
     setPendingStep(ctx.from.id, { action, cashAccountId });
     await ctx.answerCallbackQuery();
     await ctx.reply(
-      'Summa, xarajat turi va izohni kiriting (masalan: `45000 Transport taksi`):\nBekor qilish uchun /cancel yuboring.',
+      'Summa, xarajat turi va izohni kiriting (xohlasangiz **chek rasmini** izoh bilan birga yuboring, masalan: `45000 Transport taksi`):\nBekor qilish uchun /cancel yuboring.',
       { parse_mode: 'Markdown' }
     );
+  });
+
+  // Handle photo with caption for expense receipt attachment
+  composer.on('message:photo', async (ctx, next) => {
+    const step = getPendingStep(ctx.from.id);
+    if (!step || (step.action !== 'EXPENSE_BRANCH_CASH' && step.action !== 'EXPENSE_PERSONAL')) {
+      await next();
+      return;
+    }
+
+    const user = ctx.authUser!;
+    const caption = ctx.message.caption?.trim() ?? '';
+    const photos = ctx.message.photo;
+    const bestPhoto = photos[photos.length - 1];
+
+    if (!caption) {
+      await ctx.reply(
+        '❌ Chek rasmi bilan birga summa va izoh yozing (masalan: `45000 Transport taksi`).',
+        { parse_mode: 'Markdown' }
+      );
+      return;
+    }
+
+    try {
+      const { amount, note } = parseAmountAndNote(caption);
+      const [category = 'Boshqa', ...rest] = note.split(/\s+/).filter(Boolean);
+      const expense = await deps.expenseService.recordExpense(user, {
+        amount,
+        category,
+        source: step.action === 'EXPENSE_PERSONAL' ? 'EMPLOYEE_PERSONAL' : 'BRANCH_CASH',
+        paymentMethod: 'CASH',
+        cashAccountId: step.cashAccountId,
+        note: rest.join(' ') || note || undefined,
+        receiptFileId: bestPhoto?.file_id,
+      });
+      clearPendingStep(ctx.from.id);
+      await ctx.reply(
+        `✅ Xarajat chek rasmi bilan saqlandi!\n• Summa: ${formatUzs(expense.amount)}\n• Turi: ${expense.category}\n• Manba: ${expense.isPersonalDebt ? 'Shaxsiy mablag‘ (qarzdorlik)' : 'Filial kassasi'}`
+      );
+    } catch (err) {
+      await ctx.reply(formatErrorForUser(err));
+    }
   });
 
   // 🔄 Pul o'tkazmalari
@@ -340,6 +397,27 @@ export function createAccountingHandlers(deps: AccountingHandlerDeps): Composer<
         clearPendingStep(ctx.from.id);
         await ctx.reply(
           `✅ Pul o‘tkazmasi bajarildi!\n• Summa: ${formatUzs(trf.amount)}\n• ID: ${trf.transferRef}`
+        );
+        return;
+      }
+
+      if (step.action === 'CLICK_RECONCILE') {
+        const range = getDayRange(new Date());
+        const summary = await deps.paymentService.getClickSummary(user, range, amount);
+        clearPendingStep(ctx.from.id);
+
+        const diffText = summary.discrepancyAmount.eq(ZERO)
+          ? '✅ To‘g‘ri chiqdi! (Farq: 0 so‘m)'
+          : summary.discrepancyAmount.gt(ZERO)
+            ? `⚠️ Click ilovasida *${formatUzs(summary.discrepancyAmount)}* ko‘proq (ba’zi Click to‘lovlar botga kiritilmagan bo‘lishi mumkin)`
+            : `⚠️ Botda *${formatUzs(summary.discrepancyAmount.abs())}* ko‘proq (ortiqcha kiritilgan yoki qaytarilgan bo‘lishi mumkin)`;
+
+        await ctx.reply(
+          `💳 *Click solishtirish natijasi (Bugun)*\n\n` +
+            `• Botdagi Click sof tushumi: ${formatUzs(summary.netClickRevenue)}\n` +
+            `• Click ilovasidagi summa: ${formatUzs(amount)}\n` +
+            `• Tafovut: ${diffText}`,
+          { parse_mode: 'Markdown' }
         );
         return;
       }

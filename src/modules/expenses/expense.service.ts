@@ -23,6 +23,7 @@ export interface ExpenseDTO {
   reimbursedAt: Date | null;
   note: string | null;
   expenseDate: Date;
+  attachments?: Array<{ id: string; fileId: string }>;
 }
 
 export interface ExpenseRepository {
@@ -36,6 +37,7 @@ export interface ExpenseRepository {
     paymentMethod: PaymentMethod;
     note?: string;
     expenseDate?: Date;
+    receiptFileId?: string;
   }): Promise<ExpenseDTO>;
   createCompanyOrPersonalExpense(input: {
     branchId: string;
@@ -49,6 +51,7 @@ export interface ExpenseRepository {
     approvalStatus: ExpenseApprovalStatus;
     note?: string;
     expenseDate?: Date;
+    receiptFileId?: string;
   }): Promise<ExpenseDTO>;
   approveExpense(expenseId: string, approvedById: string): Promise<ExpenseDTO>;
   reimbursePersonalExpense(input: {
@@ -80,6 +83,7 @@ export class ExpenseService {
       companyAccountId?: string;
       note?: string;
       expenseDate?: Date;
+      receiptFileId?: string;
     }
   ): Promise<ExpenseDTO> {
     const amount = assertPositiveAmount(input.amount, 'Xarajat summasi');
@@ -100,6 +104,7 @@ export class ExpenseService {
         approvalStatus: 'PENDING',
         note: input.note?.trim(),
         expenseDate: input.expenseDate,
+        receiptFileId: input.receiptFileId,
       });
     }
 
@@ -116,6 +121,7 @@ export class ExpenseService {
         approvalStatus: actor.role === 'ADMIN' ? 'APPROVED' : 'PENDING',
         note: input.note?.trim(),
         expenseDate: input.expenseDate,
+        receiptFileId: input.receiptFileId,
       });
     }
 
@@ -137,6 +143,7 @@ export class ExpenseService {
       paymentMethod: 'CASH',
       note: input.note?.trim(),
       expenseDate: input.expenseDate,
+      receiptFileId: input.receiptFileId,
     });
   }
 
