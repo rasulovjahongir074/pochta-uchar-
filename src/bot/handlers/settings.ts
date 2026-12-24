@@ -27,26 +27,31 @@ export function createSettingsHandlers(deps: SettingsHandlerDeps): Composer<BotC
     const kb = new InlineKeyboard()
       .text('➕ Yangi xodim qo‘shish', 'set:add_emp')
       .row()
-      .text('👥 Xodimlar ro‘yxati', 'set:list_emp');
+      .text('👑 Yangi Admin (Boshliq) qo‘shish', 'set:add_admin')
+      .row()
+      .text('👥 Xodimlar va Adminlar ro‘yxati', 'set:list_emp');
 
     await ctx.reply(
       `⚙️ *Administrator sozlamalari*\n\n` +
         `Filial: *${ctx.authUser!.branchName}*\n` +
-        `Bu bo‘lim orqali yangi xodimlarni qo‘shishingiz va ularning ruxsatlarini boshqarishingiz mumkin:`,
+        `Bu bo‘lim orqali yangi xodimlarni yoki boshliqni (Admin) qo‘shishingiz va ruxsatlarni boshqarishingiz mumkin:`,
       { parse_mode: 'Markdown', reply_markup: kb }
     );
   });
 
-  composer.callbackQuery('set:add_emp', requireRole('ADMIN'), async (ctx) => {
-    setPendingStep(ctx.from.id, { action: 'ADMIN_ADD_EMPLOYEE' });
+  composer.callbackQuery(/^set:(add_emp|add_admin)$/, requireRole('ADMIN'), async (ctx) => {
+    const isBoss = ctx.match[1] === 'add_admin';
+    setPendingStep(ctx.from.id, {
+      action: isBoss ? 'ADMIN_ADD_ADMIN' : 'ADMIN_ADD_EMPLOYEE',
+    });
     await ctx.answerCallbackQuery();
     await ctx.reply(
-      `➕ *Yangi xodim qo‘shish*\n\n` +
+      `${isBoss ? '👑 *Yangi Admin (Boshliq) qo‘shish*' : '➕ *Yangi xodim qo‘shish*'}\n\n` +
         `Quyidagi usullardan birini ishlating:\n` +
-        `1️⃣ Xodimning *Telegram ID va ismini* yozing:\n` +
-        `   Masalan: \`8000183783 Sardor Alimov\`\n` +
-        `2️⃣ Yoki xodimning biror xabarini shu yerga **forward (uzatish)** qiling!\n\n` +
-        `_(Xodim botga /start bossa ham o‘z ID sini ko‘radi. Bekor qilish: /cancel)_`,
+        `1️⃣ *Telegram ID va ismini* yozing:\n` +
+        `   Masalan: \`8000183783 Nurbek Aka\`\n` +
+        `2️⃣ Yoki uning biror xabarini shu yerga **forward (uzatish)** qiling!\n\n` +
+        `_(Botga /start bossa ham o‘z ID sini ko‘radi. Bekor qilish: /cancel)_`,
       { parse_mode: 'Markdown' }
     );
   });
@@ -71,10 +76,14 @@ export function createSettingsHandlers(deps: SettingsHandlerDeps): Composer<BotC
       );
 
       if (u.id !== ctx.authUser!.id) {
+        const nextRole = u.role === 'ADMIN' ? 'EMPLOYEE' : 'ADMIN';
+        const roleBtnLabel = u.role === 'ADMIN' ? '👤 Xodim qilish' : '👑 Admin qilish';
         kb.text(
           `${u.isActive ? '⛔ O‘chirish' : '✅ Yoqish'}: ${u.fullName}`,
           `set:toggle:${u.id}:${u.isActive ? '0' : '1'}`
-        ).row();
+        )
+          .text(roleBtnLabel, `set:role:${u.id}:${nextRole}`)
+          .row();
       }
     }
 
@@ -82,6 +91,22 @@ export function createSettingsHandlers(deps: SettingsHandlerDeps): Composer<BotC
       parse_mode: 'Markdown',
       reply_markup: kb,
     });
+  });
+
+  composer.callbackQuery(/^set:role:([^:]+):(ADMIN|EMPLOYEE)$/, requireRole('ADMIN'), async (ctx) => {
+    const targetId = ctx.match[1]!;
+    const role = ctx.match[2] as 'ADMIN' | 'EMPLOYEE';
+    try {
+      const updated = await deps.userService.changeRole(ctx.authUser!, targetId, role);
+      await ctx.answerCallbackQuery({ text: `Rol yangilandi: ${role}` });
+      await ctx.reply(
+        `✅ *${updated.fullName}* roli o‘zgartirildi: ${role === 'ADMIN' ? '👑 Admin (Boshliq)' : '👤 Xodim'}.`,
+        { parse_mode: 'Markdown' }
+      );
+    } catch (err) {
+      await ctx.answerCallbackQuery({ text: 'Xatolik', show_alert: true });
+      await ctx.reply(formatError(err));
+    }
   });
 
   composer.callbackQuery(/^set:toggle:([^:]+):(0|1)$/, requireRole('ADMIN'), async (ctx) => {
@@ -109,10 +134,12 @@ export function createSettingsHandlers(deps: SettingsHandlerDeps): Composer<BotC
 
   composer.on('message', async (ctx, next) => {
     const step = getPendingStep(ctx.from.id);
-    if (!step || step.action !== 'ADMIN_ADD_EMPLOYEE') {
+    if (!step || (step.action !== 'ADMIN_ADD_EMPLOYEE' && step.action !== 'ADMIN_ADD_ADMIN')) {
       await next();
       return;
     }
+
+    const targetRole = step.action === 'ADMIN_ADD_ADMIN' ? 'ADMIN' : 'EMPLOYEE';
 
     let idStr = '';
     let fullName = '';
@@ -148,18 +175,18 @@ export function createSettingsHandlers(deps: SettingsHandlerDeps): Composer<BotC
       const created = await deps.userService.registerEmployee(ctx.authUser!, {
         telegramId: idStr,
         fullName,
-        role: 'EMPLOYEE',
+        role: targetRole,
       });
       await deps.cashService.getOrCreateEmployeeCashAccount(created);
       clearPendingStep(ctx.from.id);
 
       await ctx.reply(
-        `✅ *Yangi xodim qo‘shildi!*\n\n` +
+        `✅ *${targetRole === 'ADMIN' ? 'Yangi Admin (Boshliq)' : 'Yangi xodim'} qo‘shildi!*\n\n` +
           `• Ism: *${created.fullName}*\n` +
           `• Telegram ID: \`${created.telegramId.toString()}\`\n` +
-          `• Rol: Xodim\n` +
+          `• Rol: ${targetRole === 'ADMIN' ? '👑 Admin (Boshliq)' : '👤 Xodim'}\n` +
           `• Shaxsiy naqd kassa avtomatik ochildi.\n\n` +
-          `Endi u botga /start yuborib ishlashi mumkin.`,
+          `Endi u botga /start yuborsa, barcha kassa bildirishnomalari unga ham boradi.`,
         { parse_mode: 'Markdown' }
       );
     } catch (err) {

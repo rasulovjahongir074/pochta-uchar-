@@ -242,15 +242,28 @@ export function createAppServer(deps: AppServerDeps): Server {
             telegramId?: string;
             fullName?: string;
             phone?: string;
+            role?: 'ADMIN' | 'EMPLOYEE';
           };
           const created = await deps.userService.registerEmployee(adminActor, {
             telegramId: body.telegramId ?? '',
             fullName: body.fullName ?? '',
             phone: body.phone || null,
-            role: 'EMPLOYEE',
+            role: body.role === 'ADMIN' ? 'ADMIN' : 'EMPLOYEE',
           });
           await deps.cashService.getOrCreateEmployeeCashAccount(created);
           sendJson(res, 201, created);
+          return;
+        }
+
+        const roleMatch = pathname.match(/^\/api\/admin\/employees\/([^/]+)\/role$/);
+        if (req.method === 'POST' && roleMatch) {
+          const body = JSON.parse(await readBody(req)) as { role?: 'ADMIN' | 'EMPLOYEE' };
+          const updated = await deps.userService.changeRole(
+            adminActor,
+            roleMatch[1]!,
+            body.role === 'ADMIN' ? 'ADMIN' : 'EMPLOYEE'
+          );
+          sendJson(res, 200, updated);
           return;
         }
 

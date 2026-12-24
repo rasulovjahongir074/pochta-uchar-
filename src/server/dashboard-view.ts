@@ -190,7 +190,8 @@ export function renderDashboardPage(branchName: string): string {
       const telegramId = document.getElementById('empTgId').value.trim();
       const fullName = document.getElementById('empName').value.trim();
       const phone = document.getElementById('empPhone').value.trim();
-      if (await apiPost('/api/admin/employees', { telegramId, fullName, phone })) {
+      const role = document.getElementById('empRole').value;
+      if (await apiPost('/api/admin/employees', { telegramId, fullName, phone, role })) {
         document.getElementById('empTgId').value = '';
         document.getElementById('empName').value = '';
         document.getElementById('empPhone').value = '';
@@ -297,25 +298,32 @@ export function renderDashboardPage(branchName: string): string {
       // 5. Xodimlar
       document.getElementById('tab-employees').innerHTML = \`
         <div class="card">
-          <h2>➕ Yangi xodim qo‘shish</h2>
+          <h2>➕ Yangi xodim yoki Admin (Boshliq) qo‘shish</h2>
           <form class="form-row" onsubmit="addEmployee(event)">
             <input id="empTgId" placeholder="Telegram ID (masalan: 8000183783)" required />
-            <input id="empName" placeholder="F.I.Sh (masalan: Sardor Alimov)" required />
+            <input id="empName" placeholder="F.I.Sh (masalan: Nurbek Aka)" required />
             <input id="empPhone" placeholder="Telefon (ixtiyoriy)" />
+            <select id="empRole" class="btn">
+              <option value="EMPLOYEE">👤 Xodim</option>
+              <option value="ADMIN">👑 Admin (Boshliq)</option>
+            </select>
             <button class="btn btn-primary" type="submit">Qo‘shish</button>
           </form>
         </div>
         <div class="card">
-          <h2>👥 Xodimlar ro‘yxati</h2>
+          <h2>👥 Xodimlar va Adminlar ro‘yxati</h2>
           <table>
             <tr><th>Ism</th><th>Telegram ID</th><th>Rol</th><th>Holat</th><th>Amal</th></tr>
             \${d.employees.map(u => \`
               <tr>
                 <td><b>\${u.fullName}</b></td>
                 <td><code>\${u.telegramId}</code></td>
-                <td>\${u.role}</td>
+                <td>\${u.role === 'ADMIN' ? '👑 Admin' : '👤 Xodim'}</td>
                 <td><span class="badge \${u.isActive?'b-green':'b-red'}">\${u.isActive?'Faol':'O‘chirilgan'}</span></td>
-                <td>\${u.role!=='ADMIN' ? \`<button class="btn" onclick="apiPost('/api/admin/employees/\${u.id}/toggle',{isActive:\${!u.isActive}})">\${u.isActive?'O‘chirish':'Yoqish'}</button>\` : ''}</td>
+                <td>
+                  <button class="btn" onclick="apiPost('/api/admin/employees/\${u.id}/role',{role:'\${u.role==='ADMIN'?'EMPLOYEE':'ADMIN'}'})">\${u.role==='ADMIN'?'👤 Xodim qilish':'👑 Admin qilish'}</button>
+                  <button class="btn" onclick="apiPost('/api/admin/employees/\${u.id}/toggle',{isActive:\${!u.isActive}})">\${u.isActive?'O‘chirish':'Yoqish'}</button>
+                </td>
               </tr>\`).join('')}
           </table>
         </div>\`;
