@@ -140,6 +140,9 @@ async function bootstrap(): Promise<void> {
     expenseRepo,
     dailyClosingService,
     dailyClosingRepo,
+    financeAi,
+    directorAi,
+    alertAi,
   });
 
   appServer.listen(env.PORT, () => {

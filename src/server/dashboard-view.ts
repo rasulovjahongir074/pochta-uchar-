@@ -100,6 +100,7 @@ export function renderDashboardPage(branchName: string): string {
       <button class="tab" onclick="showTab('expenses', this)">🧾 Xarajatlar</button>
       <button class="tab" onclick="showTab('closings', this)">🕒 Kun yakunlari</button>
       <button class="tab" onclick="showTab('employees', this)">👥 Xodimlar</button>
+      <button class="tab" onclick="showTab('ai', this); loadAi()">🤖 AI Yordamchi</button>
     </div>
 
     <div id="tab-overview"></div>
@@ -107,6 +108,21 @@ export function renderDashboardPage(branchName: string): string {
     <div id="tab-expenses" class="hidden"></div>
     <div id="tab-closings" class="hidden"></div>
     <div id="tab-employees" class="hidden"></div>
+    <div id="tab-ai" class="hidden">
+      <div class="card">
+        <h2>💬 Director AI (Savol bering)</h2>
+        <form class="form-row" onsubmit="askAi(event)">
+          <input id="aiQuestion" style="flex:1;min-width:240px" placeholder="Masalan: Bugun qancha pul tushdi? Qaysi kassada kamomad bor?" required />
+          <button class="btn btn-primary" type="submit">So‘rash</button>
+        </form>
+        <div id="aiAnswer" style="white-space:pre-wrap;line-height:1.5;color:#e2e8f0"></div>
+      </div>
+      <div class="card">
+        <h2>📊 Finance AI & 🚨 Alert AI</h2>
+        <button class="btn" onclick="loadAi()" style="margin-bottom:12px">🔄 Tahlilni yangilash</button>
+        <div id="aiSummary" style="white-space:pre-wrap;line-height:1.6"></div>
+      </div>
+    </div>
   </div>
 
   <div id="photoModal" class="modal hidden" onclick="this.classList.add('hidden')">
@@ -121,9 +137,35 @@ export function renderDashboardPage(branchName: string): string {
       currentTab = name;
       document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
       if (el) el.classList.add('active');
-      ['overview','zakas','expenses','closings','employees'].forEach(id => {
+      ['overview','zakas','expenses','closings','employees','ai'].forEach(id => {
         document.getElementById('tab-' + id).classList.toggle('hidden', id !== name);
       });
+    }
+
+    async function loadAi() {
+      const box = document.getElementById('aiSummary');
+      box.textContent = 'Tahlil qilinmoqda...';
+      const res = await fetch('/api/admin/ai/summary');
+      const d = await res.json();
+      if (!res.ok) { box.textContent = d.error || 'Xatolik'; return; }
+      const alertsText = (d.alerts || []).length
+        ? d.alerts.map(a => \`• [\${a.severity}] \${a.message}\`).join('\\n')
+        : '✅ Ogohlantirishlar yo‘q.';
+      box.textContent = d.finance.summaryText + '\\n\\n🚨 Ogohlantirishlar:\\n' + alertsText;
+    }
+
+    async function askAi(e) {
+      e.preventDefault();
+      const q = document.getElementById('aiQuestion').value.trim();
+      const ans = document.getElementById('aiAnswer');
+      ans.textContent = 'AI javob tayyorlamoqda...';
+      const res = await fetch('/api/admin/ai/ask', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ question: q })
+      });
+      const d = await res.json();
+      ans.textContent = res.ok ? d.answer : (d.error || 'Xatolik');
     }
 
     function openPhoto(fileId) {

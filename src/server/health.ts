@@ -7,6 +7,9 @@ import { UserService } from '../modules/users/user.service';
 import { CashService } from '../modules/cash/cash.service';
 import { ExpenseRepository, ExpenseService } from '../modules/expenses/expense.service';
 import { DailyClosingRepository, DailyClosingService } from '../accounting/closing/daily-closing.service';
+import { FinanceAiService } from '../ai/finance/finance-ai.service';
+import { DirectorAiService } from '../ai/director/director-ai.service';
+import { AlertAiService } from '../ai/alerts/alert-ai.service';
 import {
   ADMIN_COOKIE_NAME,
   createSessionToken,
@@ -34,6 +37,9 @@ export interface AppServerDeps extends HealthCheckDeps {
   expenseRepo: ExpenseRepository;
   dailyClosingService: DailyClosingService;
   dailyClosingRepo: DailyClosingRepository;
+  financeAi?: FinanceAiService;
+  directorAi?: DirectorAiService;
+  alertAi?: AlertAiService;
 }
 
 async function readBody(req: IncomingMessage): Promise<string> {
@@ -289,6 +295,30 @@ export function createAppServer(deps: AppServerDeps): Server {
             body.adminNote
           );
           sendJson(res, 200, updated);
+          return;
+        }
+
+        if (req.method === 'GET' && pathname === '/api/admin/ai/summary') {
+          if (!deps.financeAi || !deps.alertAi) {
+            sendJson(res, 503, { error: 'AI servislari ulanmagan.' });
+            return;
+          }
+          const [finance, alerts] = await Promise.all([
+            deps.financeAi.analyzeBranchFinance(adminActor, 'DAILY'),
+            deps.alertAi.checkAlerts(adminActor),
+          ]);
+          sendJson(res, 200, { finance, alerts });
+          return;
+        }
+
+        if (req.method === 'POST' && pathname === '/api/admin/ai/ask') {
+          if (!deps.directorAi) {
+            sendJson(res, 503, { error: 'Director AI ulanmagan.' });
+            return;
+          }
+          const body = JSON.parse(await readBody(req)) as { question?: string };
+          const answer = await deps.directorAi.ask(adminActor, body.question ?? '');
+          sendJson(res, 200, answer);
           return;
         }
       }
