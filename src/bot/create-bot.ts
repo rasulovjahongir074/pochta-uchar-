@@ -74,6 +74,7 @@ export function createBot(options: CreateBotOptions): Bot<BotContext> {
     createParcelRecordHandlers(options.parcelRecordService, options.parcelOcr, {
       cashService: options.cashService,
       userService: options.userService,
+      expenseService: options.expenseService,
     })
   );
   bot.use(

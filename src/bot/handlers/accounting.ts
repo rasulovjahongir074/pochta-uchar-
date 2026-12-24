@@ -9,7 +9,7 @@ import { DailyClosingService, getDayRange } from '../../accounting/closing/daily
 import { UserService } from '../../modules/users/user.service';
 import { notifyCashBalanceUpdate } from '../../modules/notifications/cash-alert.helper';
 import { requireRole } from '../middlewares/rbac';
-import { formatUzs, ZERO } from '../../accounting/calculations/money';
+import { formatUzs, ZERO, expandShortSum } from '../../accounting/calculations/money';
 import {
   clearPendingStep,
   getPendingStep,
@@ -27,9 +27,9 @@ export interface AccountingHandlerDeps {
 
 function parseAmountAndNote(text: string): { amount: string; note: string } {
   const parts = text.trim().split(/\s+/);
-  const rawAmount = parts[0]?.replace(/[,_]/g, '') ?? '';
+  const rawAmount = expandShortSum(parts[0] ?? '');
   if (!/^\d+(\.\d{1,2})?$/.test(rawAmount)) {
-    throw new Error('INVALID_INPUT: Summa raqamda bo‘lishi kerak. Masalan: 150000 Izoh');
+    throw new Error('INVALID_INPUT: Summa raqamda bo‘lishi kerak. Masalan: 150000 (yoki 150) Izoh');
   }
   const note = parts.slice(1).join(' ').trim();
   return { amount: rawAmount, note };
@@ -188,6 +188,8 @@ export function createAccountingHandlers(deps: AccountingHandlerDeps): Composer<
     const user = ctx.authUser!;
     const personalDebt = await deps.expenseService.getEmployeePersonalDebtTotal(user);
     const kb = new InlineKeyboard()
+      .text('🚚 Yetkazib berish — 25 000 so‘m', 'exp:QUICK_DELIVERY_25000')
+      .row()
       .text('🏢 Filial kassasidan (Naqd)', 'exp:EXPENSE_BRANCH_CASH')
       .row()
       .text('👤 Shaxsiy mablag‘imdan', 'exp:EXPENSE_PERSONAL');
@@ -199,6 +201,40 @@ export function createAccountingHandlers(deps: AccountingHandlerDeps): Composer<
         `Xarajat qaysi manbadan qilindi?`,
       { parse_mode: 'Markdown', reply_markup: kb }
     );
+  });
+
+  composer.callbackQuery('exp:QUICK_DELIVERY_25000', async (ctx) => {
+    const user = ctx.authUser!;
+    try {
+      const own = await deps.cashService.getOrCreateEmployeeCashAccount(user);
+      const expense = await deps.expenseService.recordExpense(user, {
+        amount: '25000',
+        category: 'Yetkazib berish',
+        source: 'BRANCH_CASH',
+        paymentMethod: 'CASH',
+        cashAccountId: own.id,
+        note: 'Yetkazib berish xarajati',
+      });
+      const expectedStr = await notifyCashBalanceUpdate({
+        api: ctx.api,
+        actor: user,
+        userService: deps.userService,
+        cashService: deps.cashService,
+        cashAccountId: own.id,
+        actionLabel: `-${formatUzs(expense.amount)} (Yetkazib berish)`,
+      });
+      await ctx.answerCallbackQuery({ text: '25 000 so‘m xarajatga yozildi!' });
+      await ctx.reply(
+        `✅ *Yetkazib berish xarajati saqlandi!*\n` +
+          `• Summa: ${formatUzs(expense.amount)}\n` +
+          `• Manba: Filial kassasi` +
+          (expectedStr ? `\n• 💵 Kassada bo‘lishi kerak: *${expectedStr}*` : ''),
+        { parse_mode: 'Markdown' }
+      );
+    } catch (err) {
+      await ctx.answerCallbackQuery({ text: 'Xatolik', show_alert: true });
+      await ctx.reply(formatErrorForUser(err));
+    }
   });
 
   composer.callbackQuery(/^exp:(EXPENSE_.+)$/, async (ctx) => {

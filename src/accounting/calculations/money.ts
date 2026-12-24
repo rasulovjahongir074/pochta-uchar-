@@ -36,6 +36,25 @@ export function sumDecimals(values: readonly MoneyInput[]): Money {
   return values.reduce<Money>((acc, v) => acc.plus(toDecimal(v)), ZERO);
 }
 
+/**
+ * Agar xodim qisqa summa yozsa (masalan "25" -> "25000", "150" -> "150000"),
+ * avtomatik mingga ko'paytirib to'ldiradi. "0" o'zgarishsiz qoladi.
+ */
+export function expandShortSum(raw: string): string {
+  const cleaned = raw.replace(/[,_\s]/g, '');
+  if (!/^\d+(\.\d{1,2})?$/.test(cleaned)) {
+    return cleaned;
+  }
+  if (cleaned.includes('.')) {
+    return cleaned;
+  }
+  const num = Number(cleaned);
+  if (num > 0 && num < 1000) {
+    return String(num * 1000);
+  }
+  return cleaned;
+}
+
 export function formatUzs(value: MoneyInput): string {
   const dec = toDecimal(value);
   const fixed = dec.toFixed(2);

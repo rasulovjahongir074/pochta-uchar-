@@ -5,6 +5,7 @@ import {
   calculateExpectedCashBalance,
   calculateRevenueBreakdown,
 } from '../src/accounting/calculations/cash-balance';
+import { expandShortSum } from '../src/accounting/calculations/money';
 import { summarizeClickTransactions } from '../src/accounting/reconciliation/click-reconciliation';
 import {
   CashAccountDTO,
@@ -550,5 +551,12 @@ describe('Core Accounting: Cash, Click, COD separation, Transfers & Refunds', ()
     );
     expect(clickSum.netClickRevenue.toFixed(2)).toBe('130000.00');
     expect(clickSum.discrepancyAmount.toFixed(2)).toBe('5000.00');
+  });
+
+  it('expands short sum inputs like 25 -> 25000 while keeping 0 unchanged', () => {
+    expect(expandShortSum('25')).toBe('25000');
+    expect(expandShortSum('150')).toBe('150000');
+    expect(expandShortSum('25000')).toBe('25000');
+    expect(expandShortSum('0')).toBe('0');
   });
 });

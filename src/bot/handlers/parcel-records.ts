@@ -5,11 +5,12 @@ import { MENU_LABELS } from '../keyboards/main-menu';
 import { requireRole } from '../middlewares/rbac';
 import { ParcelRecordService } from '../../modules/parcel-records/parcel-record.service';
 import { ParcelOcrService } from '../../ai/receipt/parcel-ocr.service';
-import { formatUzs } from '../../accounting/calculations/money';
+import { formatUzs, expandShortSum } from '../../accounting/calculations/money';
 import { getLogger } from '../../utils/logger';
 import { getPendingStep } from '../scenes/conversation-state';
 import { CashService } from '../../modules/cash/cash.service';
 import { UserService } from '../../modules/users/user.service';
+import { ExpenseService } from '../../modules/expenses/expense.service';
 import { notifyCashBalanceUpdate } from '../../modules/notifications/cash-alert.helper';
 
 export interface ParcelRecordOcrDeps {
@@ -21,6 +22,7 @@ export interface ParcelRecordOcrDeps {
 export interface ParcelRecordCashDeps {
   cashService: CashService;
   userService: UserService;
+  expenseService: ExpenseService;
 }
 
 interface ZakasWizardState {
@@ -227,7 +229,7 @@ export function createParcelRecordHandlers(
       const parts = caption.split(/\s+/);
       const codeToken = parts[0] ?? '';
       const rawAmountToken = parts[1];
-      const amountToken = rawAmountToken ? rawAmountToken.replace(/[,_]/g, '') : '0';
+      const amountToken = rawAmountToken ? expandShortSum(rawAmountToken) : '0';
       const methodToken = (parts[2] ?? '').toLowerCase();
 
       const isSingleCodeOnly = parts.length === 1 && /^[A-Za-z0-9_-]{2,32}$/.test(codeToken);
@@ -340,6 +342,12 @@ export function createParcelRecordHandlers(
           if (detectedId) {
             const cleanCode = service.normalizeCode(detectedId);
             const kb = new InlineKeyboard().text(`✅ Ha, shu ID: ${cleanCode}`, `zk_ocr_id:${cleanCode}`);
+            if (activeState.ocrAmount && Number(activeState.ocrAmount) > 0) {
+              kb.row().text(
+                `🧾 ${formatUzs(activeState.ocrAmount)} xarajatga (Yetkazib berish) minus qilaymi?`,
+                `zk_ocr_exp:${activeState.ocrAmount}:${cleanCode}`
+              );
+            }
             await ctx.reply(
               `✅ Rasm qabul qilindi.\n\n🤖 *AI rasmdan topdi:*\n` +
                 `• Zakas ID: \`${cleanCode}\`\n` +
@@ -362,6 +370,46 @@ export function createParcelRecordHandlers(
       `✅ Rasm qabul qilindi.${ocrNote}\n\n*2/5.* Zakas ID raqamini kiriting (masalan: \`1229810\`):`,
       { parse_mode: 'Markdown' }
     );
+  });
+
+  composer.callbackQuery(/^zk_ocr_exp:(\d+(?:\.\d{1,2})?):(.+)$/, async (ctx) => {
+    if (!cashDeps) {
+      await ctx.answerCallbackQuery({ text: 'Xarajat servisi ulanmagan.', show_alert: true });
+      return;
+    }
+    const amt = ctx.match[1]!;
+    const code = ctx.match[2]!;
+    const user = ctx.authUser!;
+    try {
+      const own = await cashDeps.cashService.getOrCreateEmployeeCashAccount(user);
+      const expense = await cashDeps.expenseService.recordExpense(user, {
+        amount: amt,
+        category: 'Yetkazib berish',
+        source: 'BRANCH_CASH',
+        paymentMethod: 'CASH',
+        cashAccountId: own.id,
+        note: `Zakas #${code} yetkazib berish`,
+      });
+      const expectedStr = await notifyCashBalanceUpdate({
+        api: ctx.api,
+        actor: user,
+        userService: cashDeps.userService,
+        cashService: cashDeps.cashService,
+        cashAccountId: own.id,
+        actionLabel: `-${formatUzs(expense.amount)} (Yetkazib berish #${code})`,
+      });
+      await ctx.answerCallbackQuery({ text: 'Xarajatga minus qilindi!' });
+      await ctx.reply(
+        `✅ *Yetkazib berish xarajati minus qilindi!*\n` +
+          `• Zakas ID: \`${code}\`\n` +
+          `• Summa: ${formatUzs(expense.amount)}` +
+          (expectedStr ? `\n• 💵 Kassada bo‘lishi kerak: *${expectedStr}*` : ''),
+        { parse_mode: 'Markdown' }
+      );
+    } catch (err) {
+      await ctx.answerCallbackQuery({ text: 'Xatolik', show_alert: true });
+      await ctx.reply(formatError(err));
+    }
   });
 
   composer.callbackQuery(/^zk_ocr_id:(.+)$/, async (ctx) => {
@@ -643,7 +691,7 @@ export function createParcelRecordHandlers(
         lower === 'tolovsiz' ||
         lower === "to'lovsiz" ||
         lower === 'to‘lovsiz';
-      const cleaned = isSkipZero ? '0' : text.replace(/[,_\s]/g, '');
+      const cleaned = isSkipZero ? '0' : expandShortSum(text);
       if (!/^\d+(\.\d{1,2})?$/.test(cleaned)) {
         await ctx.reply('❌ Summa raqamda bo‘lishi kerak (yoki **To‘lovsiz (0)** tugmasini bosing):', {
           parse_mode: 'Markdown',
