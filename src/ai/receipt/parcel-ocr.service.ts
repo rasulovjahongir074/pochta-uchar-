@@ -35,10 +35,10 @@ export class ParcelOcrService {
         {
           role: 'system',
           content:
-            'Zakas/posilka yorlig‘i rasmidan quyidagi maydonlarni JSON formatda ajrat: ' +
-            'parcelCode (zakas ID raqami yoki null), ' +
-            'trackingNumber (shtrix-kod yoki tracking raqami yoki null), ' +
-            'visibleAmount (faqat raqam, masalan "150000" yoki null).',
+            'UCHAR EXPRESS posilka yorlig‘i (chek) rasmidan quyidagi maydonlarni JSON formatda ajrat:\n' +
+            '- parcelCode: "ID:" yonidagi raqam (masalan "1229810" yoki "ZK-1024", yo‘q bo‘lsa null)\n' +
+            '- trackingNumber: shtrix-kod yoki tracking raqami (yo‘q bo‘lsa null)\n' +
+            '- visibleAmount: "Jami:" yoki "Narx:" yonidagi summa faqat raqamda, vergul/bo‘shliqsiz (masalan "25000", yo‘q bo‘lsa null).',
         },
         {
           role: 'user',

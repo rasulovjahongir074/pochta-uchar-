@@ -279,7 +279,10 @@ export function createParcelRecordHandlers(
     activeState.step = 'WAIT_CODE';
 
     // Optional AI OCR (never auto-saves; asks employee for confirmation)
-    if (ocrDeps && ocrDeps.isConfigured()) {
+    let ocrNote = '';
+    if (!ocrDeps || !ocrDeps.isConfigured()) {
+      ocrNote = '\n_(AI OCR o‘chiq: Render Environment da OPENAI_API_KEY kiritilmagan)_';
+    } else {
       try {
         const fileRes = await fetch(
           `https://api.telegram.org/bot${ocrDeps.botToken}/getFile?file_id=${encodeURIComponent(bestPhoto.file_id)}`
@@ -310,14 +313,17 @@ export function createParcelRecordHandlers(
             );
             return;
           }
+          ocrNote = '\n_(AI rasmdan ID ni aniqlay olmadi — qo‘lda kiriting)_';
         }
       } catch (err) {
         getLogger().warn({ err }, 'Parcel AI OCR failed, falling back to manual ID entry');
+        const shortErr = err instanceof Error ? err.message.slice(0, 80) : 'OCR xatosi';
+        ocrNote = `\n_(AI OCR ishlamadi: ${shortErr})_`;
       }
     }
 
     await ctx.reply(
-      '✅ Rasm qabul qilindi.\n\n*2/5.* Zakas ID raqamini kiriting (masalan: `ZK-1024`):',
+      `✅ Rasm qabul qilindi.${ocrNote}\n\n*2/5.* Zakas ID raqamini kiriting (masalan: \`1229810\`):`,
       { parse_mode: 'Markdown' }
     );
   });
