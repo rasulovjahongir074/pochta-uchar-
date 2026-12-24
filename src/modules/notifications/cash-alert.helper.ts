@@ -1,0 +1,66 @@
+import { Api } from 'grammy';
+import { AuthUser } from '../../types/bot';
+import { CashService } from '../cash/cash.service';
+import { UserService } from '../users/user.service';
+import { formatUzs } from '../../accounting/calculations/money';
+import { getLogger } from '../../utils/logger';
+
+export async function notifyCashBalanceUpdate(params: {
+  api: Api;
+  actor: AuthUser;
+  userService: UserService;
+  cashService: CashService;
+  actionLabel: string;
+  cashAccountId?: string;
+}): Promise<string> {
+  const { api, actor, userService, cashService, actionLabel, cashAccountId } = params;
+
+  try {
+    const account = cashAccountId
+      ? { id: cashAccountId }
+      : await cashService.getOrCreateEmployeeCashAccount(actor);
+
+    const { account: accInfo, balance } = await cashService.getAccountBalanceSummary(
+      actor,
+      account.id
+    );
+
+    const summaryLines = [
+      `💵 *KASSA YANGILANDI*`,
+      `👤 Xodim: *${actor.fullName}*`,
+      `🏦 Kassa: ${accInfo.name}`,
+      `📌 Amal: ${actionLabel}`,
+      `━━━━━━━━━━━━━━━━━━`,
+      `• Boshlang‘ich: ${formatUzs(balance.openingBalance)}`,
+      `• Naqd tushum: ${formatUzs(balance.cashRevenue)}`,
+      `• Kirimlar: ${formatUzs(balance.cashInflows.plus(balance.transfersIn))}`,
+      `• Xarajatlar: ${formatUzs(balance.cashExpenses)}`,
+      `• O‘tkazmalar: ${formatUzs(balance.transfersOut)}`,
+      `💰 *KASSADA BO‘LISHI KERAK:* ${formatUzs(balance.expectedBalance)}`,
+    ];
+
+    const bossMessage = summaryLines.join('\n');
+
+    const branchUsers = await userService.listBranchUsers({
+      ...actor,
+      role: 'ADMIN',
+    });
+
+    for (const u of branchUsers) {
+      if (u.role === 'ADMIN' && u.isActive && u.telegramId !== actor.telegramId) {
+        try {
+          await api.sendMessage(u.telegramId.toString(), bossMessage, {
+            parse_mode: 'Markdown',
+          });
+        } catch {
+          // Ignore if admin hasn't started the bot or blocked it
+        }
+      }
+    }
+
+    return formatUzs(balance.expectedBalance);
+  } catch (err) {
+    getLogger().warn({ err }, 'Failed to compute/notify cash balance update');
+    return '';
+  }
+}

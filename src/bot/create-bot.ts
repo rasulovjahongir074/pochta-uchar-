@@ -70,7 +70,12 @@ export function createBot(options: CreateBotOptions): Bot<BotContext> {
   });
 
   bot.use(createStartHandlers());
-  bot.use(createParcelRecordHandlers(options.parcelRecordService, options.parcelOcr));
+  bot.use(
+    createParcelRecordHandlers(options.parcelRecordService, options.parcelOcr, {
+      cashService: options.cashService,
+      userService: options.userService,
+    })
+  );
   bot.use(
     createParcelCustomerHandlers({
       customerService: options.customerService,

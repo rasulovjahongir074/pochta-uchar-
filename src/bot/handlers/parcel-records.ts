@@ -8,11 +8,19 @@ import { ParcelOcrService } from '../../ai/receipt/parcel-ocr.service';
 import { formatUzs } from '../../accounting/calculations/money';
 import { getLogger } from '../../utils/logger';
 import { getPendingStep } from '../scenes/conversation-state';
+import { CashService } from '../../modules/cash/cash.service';
+import { UserService } from '../../modules/users/user.service';
+import { notifyCashBalanceUpdate } from '../../modules/notifications/cash-alert.helper';
 
 export interface ParcelRecordOcrDeps {
   parcelOcr: ParcelOcrService;
   botToken: string;
   isConfigured: () => boolean;
+}
+
+export interface ParcelRecordCashDeps {
+  cashService: CashService;
+  userService: UserService;
 }
 
 interface ZakasWizardState {
@@ -56,7 +64,8 @@ function formatError(err: unknown): string {
 
 export function createParcelRecordHandlers(
   service: ParcelRecordService,
-  ocrDeps?: ParcelRecordOcrDeps
+  ocrDeps?: ParcelRecordOcrDeps,
+  cashDeps?: ParcelRecordCashDeps
 ): Composer<BotContext> {
   const composer = new Composer<BotContext>();
 
@@ -213,21 +222,23 @@ export function createParcelRecordHandlers(
       return;
     }
 
-    // Fast 1-message mode: Photo + caption like "ZK-1024 150000 naqd" or "ZK-1024 0"
+    // Fast 1-message mode: Photo + caption like "ZK-1024 150000 naqd", "ZK-1024 0", or just "ZK-1024" (defaults to 0)
     if (caption && bestPhoto) {
       const parts = caption.split(/\s+/);
       const codeToken = parts[0] ?? '';
-      const amountToken = (parts[1] ?? '').replace(/[,_]/g, '');
+      const rawAmountToken = parts[1];
+      const amountToken = rawAmountToken ? rawAmountToken.replace(/[,_]/g, '') : '0';
       const methodToken = (parts[2] ?? '').toLowerCase();
 
-      if (codeToken && /^\d+(\.\d{1,2})?$/.test(amountToken)) {
+      const isSingleCodeOnly = parts.length === 1 && /^[A-Za-z0-9_-]{2,32}$/.test(codeToken);
+      const isCodeWithAmount = Boolean(codeToken) && /^\d+(\.\d{1,2})?$/.test(amountToken);
+
+      if (isSingleCodeOnly || isCodeWithAmount) {
         const numAmount = Number(amountToken);
         let method: ParcelRecordPaymentMethod = 'NONE';
         if (numAmount > 0) {
           if (methodToken.includes('click') || methodToken.includes('klik')) {
             method = 'CLICK';
-          } else if (methodToken.includes('naqd') || methodToken.includes('cash')) {
-            method = 'CASH';
           } else {
             method = 'CASH';
           }
@@ -241,10 +252,26 @@ export function createParcelRecordHandlers(
             notes: parts.slice(3).join(' ') || undefined,
           });
           zakasWizardMap.delete(ctx.from.id);
+
+          let cashLine = '';
+          if (method === 'CASH' && cashDeps) {
+            const expectedStr = await notifyCashBalanceUpdate({
+              api: ctx.api,
+              actor: ctx.authUser!,
+              userService: cashDeps.userService,
+              cashService: cashDeps.cashService,
+              actionLabel: `+${formatUzs(record.amountReceived)} (Zakas #${record.parcelCode})`,
+            });
+            if (expectedStr) {
+              cashLine = `\n💵 Kassada bo‘lishi kerak: *${expectedStr}*`;
+            }
+          }
+
           await ctx.reply(
             `⚡ *Tezkor zakas saqlandi!*\n` +
               `• ID: \`${record.parcelCode}\`\n` +
-              `• Summa: ${formatUzs(record.amountReceived)} (${record.paymentMethod})`,
+              `• Summa: ${formatUzs(record.amountReceived)} (${record.paymentMethod})` +
+              cashLine,
             { parse_mode: 'Markdown' }
           );
           return;
@@ -352,7 +379,7 @@ export function createParcelRecordHandlers(
       if (state.ocrAmount) {
         kb.text(`🤖 ${formatUzs(state.ocrAmount)}`, `zk_amt:${state.ocrAmount}`).row();
       }
-      kb.text('0', 'zk_amt:0')
+      kb.text('⏭ To‘lovsiz (0)', 'zk_amt:0')
         .text('15 000', 'zk_amt:15000')
         .text('25 000', 'zk_amt:25000')
         .row()
@@ -452,13 +479,29 @@ export function createParcelRecordHandlers(
             paymentMethod: state.paymentMethod!,
           });
       zakasWizardMap.delete(ctx.from.id);
+
+      let cashLine = '';
+      if (record.paymentMethod === 'CASH' && cashDeps) {
+        const expectedStr = await notifyCashBalanceUpdate({
+          api: ctx.api,
+          actor: user,
+          userService: cashDeps.userService,
+          cashService: cashDeps.cashService,
+          actionLabel: `+${formatUzs(record.amountReceived)} (Zakas #${record.parcelCode})`,
+        });
+        if (expectedStr) {
+          cashLine = `\n• 💵 Kassada bo‘lishi kerak: *${expectedStr}*`;
+        }
+      }
+
       await ctx.answerCallbackQuery({ text: 'Saqlandi!' });
       await ctx.reply(
         `✅ *Zakas muvaffaqiyatli ro‘yxatga olindi!*\n\n` +
           `• Zakas ID: \`${record.parcelCode}\`\n` +
           `• Summa: ${formatUzs(record.amountReceived)}\n` +
           `• To‘lov turi: ${record.paymentMethod}\n` +
-          `• Xodim: ${user.fullName}`,
+          `• Xodim: ${user.fullName}` +
+          cashLine,
         { parse_mode: 'Markdown' }
       );
     } catch (err) {
@@ -558,7 +601,7 @@ export function createParcelRecordHandlers(
         if (state.ocrAmount) {
           kb.text(`🤖 ${formatUzs(state.ocrAmount)}`, `zk_amt:${state.ocrAmount}`).row();
         }
-        kb.text('0', 'zk_amt:0')
+        kb.text('⏭ To‘lovsiz (0)', 'zk_amt:0')
           .text('15 000', 'zk_amt:15000')
           .text('25 000', 'zk_amt:25000')
           .row()
@@ -576,9 +619,18 @@ export function createParcelRecordHandlers(
     }
 
     if (state.step === 'WAIT_AMOUNT') {
-      const cleaned = text.replace(/[,_\s]/g, '');
+      const lower = text.toLowerCase();
+      const isSkipZero =
+        lower === '-' ||
+        lower === 'yoq' ||
+        lower === "yo'q" ||
+        lower === 'yo‘q' ||
+        lower === 'tolovsiz' ||
+        lower === "to'lovsiz" ||
+        lower === 'to‘lovsiz';
+      const cleaned = isSkipZero ? '0' : text.replace(/[,_\s]/g, '');
       if (!/^\d+(\.\d{1,2})?$/.test(cleaned)) {
-        await ctx.reply('❌ Summa faqat musbat raqam yoki 0 bo‘lishi kerak (masalan: `150000` yoki `0`).', {
+        await ctx.reply('❌ Summa raqamda bo‘lishi kerak (yoki **To‘lovsiz (0)** tugmasini bosing):', {
           parse_mode: 'Markdown',
         });
         return;
@@ -627,13 +679,29 @@ export function createParcelRecordHandlers(
               notes: text,
             });
         zakasWizardMap.delete(ctx.from.id);
+
+        let cashLine = '';
+        if (record.paymentMethod === 'CASH' && cashDeps) {
+          const expectedStr = await notifyCashBalanceUpdate({
+            api: ctx.api,
+            actor: user,
+            userService: cashDeps.userService,
+            cashService: cashDeps.cashService,
+            actionLabel: `+${formatUzs(record.amountReceived)} (Zakas #${record.parcelCode})`,
+          });
+          if (expectedStr) {
+            cashLine = `\n• 💵 Kassada bo‘lishi kerak: *${expectedStr}*`;
+          }
+        }
+
         await ctx.reply(
           `✅ *Zakas muvaffaqiyatli ro‘yxatga olindi!*\n\n` +
             `• Zakas ID: \`${record.parcelCode}\`\n` +
             `• Summa: ${formatUzs(record.amountReceived)}\n` +
             `• To‘lov turi: ${record.paymentMethod}\n` +
             `• Izoh: ${record.notes ?? '—'}\n` +
-            `• Xodim: ${user.fullName}`,
+            `• Xodim: ${user.fullName}` +
+            cashLine,
           { parse_mode: 'Markdown' }
         );
       } catch (err) {

@@ -7,6 +7,7 @@ import { PaymentService } from '../../modules/payments/payment.service';
 import { ExpenseService } from '../../modules/expenses/expense.service';
 import { DailyClosingService, getDayRange } from '../../accounting/closing/daily-closing.service';
 import { UserService } from '../../modules/users/user.service';
+import { notifyCashBalanceUpdate } from '../../modules/notifications/cash-alert.helper';
 import { requireRole } from '../middlewares/rbac';
 import { formatUzs, ZERO } from '../../accounting/calculations/money';
 import {
@@ -218,8 +219,20 @@ export function createAccountingHandlers(deps: AccountingHandlerDeps): Composer<
         receiptFileId: bestPhoto?.file_id,
       });
       clearPendingStep(ctx.from.id);
+      const expectedStr =
+        !expense.isPersonalDebt && step.cashAccountId
+          ? await notifyCashBalanceUpdate({
+              api: ctx.api,
+              actor: user,
+              userService: deps.userService,
+              cashService: deps.cashService,
+              cashAccountId: step.cashAccountId,
+              actionLabel: `-${formatUzs(expense.amount)} (Xarajat: ${expense.category})`,
+            })
+          : '';
       await ctx.reply(
-        `✅ Xarajat chek rasmi bilan saqlandi!\n• Summa: ${formatUzs(expense.amount)}\n• Turi: ${expense.category}\n• Manba: ${expense.isPersonalDebt ? 'Shaxsiy mablag‘ (qarzdorlik)' : 'Filial kassasi'}`
+        `✅ Xarajat chek rasmi bilan saqlandi!\n• Summa: ${formatUzs(expense.amount)}\n• Turi: ${expense.category}\n• Manba: ${expense.isPersonalDebt ? 'Shaxsiy mablag‘ (qarzdorlik)' : 'Filial kassasi'}` +
+          (expectedStr ? `\n• 💵 Kassada bo‘lishi kerak: ${expectedStr}` : '')
       );
     } catch (err) {
       await ctx.reply(formatErrorForUser(err));
@@ -364,8 +377,21 @@ export function createAccountingHandlers(deps: AccountingHandlerDeps): Composer<
           note: note || undefined,
         });
         clearPendingStep(ctx.from.id);
+        let cashLine = '';
+        if (payment.method === 'CASH') {
+          const expectedStr = await notifyCashBalanceUpdate({
+            api: ctx.api,
+            actor: user,
+            userService: deps.userService,
+            cashService: deps.cashService,
+            actionLabel: `+${formatUzs(payment.amount)} (To‘lov: ${payment.category})`,
+          });
+          if (expectedStr) {
+            cashLine = `\n• 💵 Kassada bo‘lishi kerak: ${expectedStr}`;
+          }
+        }
         await ctx.reply(
-          `✅ To‘lov saqlandi!\n• Summa: ${formatUzs(payment.amount)}\n• Usul: ${payment.method}\n• Kategoriya: ${payment.category}`
+          `✅ To‘lov saqlandi!\n• Summa: ${formatUzs(payment.amount)}\n• Usul: ${payment.method}\n• Kategoriya: ${payment.category}${cashLine}`
         );
         return;
       }
@@ -381,8 +407,20 @@ export function createAccountingHandlers(deps: AccountingHandlerDeps): Composer<
           note: rest.join(' ') || note || undefined,
         });
         clearPendingStep(ctx.from.id);
+        const expectedStr =
+          !expense.isPersonalDebt && step.cashAccountId
+            ? await notifyCashBalanceUpdate({
+                api: ctx.api,
+                actor: user,
+                userService: deps.userService,
+                cashService: deps.cashService,
+                cashAccountId: step.cashAccountId,
+                actionLabel: `-${formatUzs(expense.amount)} (Xarajat: ${expense.category})`,
+              })
+            : '';
         await ctx.reply(
-          `✅ Xarajat qayd etildi!\n• Summa: ${formatUzs(expense.amount)}\n• Turi: ${expense.category}\n• Manba: ${expense.isPersonalDebt ? 'Shaxsiy mablag‘ (qarzdorlik)' : 'Filial kassasi'}`
+          `✅ Xarajat qayd etildi!\n• Summa: ${formatUzs(expense.amount)}\n• Turi: ${expense.category}\n• Manba: ${expense.isPersonalDebt ? 'Shaxsiy mablag‘ (qarzdorlik)' : 'Filial kassasi'}` +
+            (expectedStr ? `\n• 💵 Kassada bo‘lishi kerak: ${expectedStr}` : '')
         );
         return;
       }
@@ -395,8 +433,17 @@ export function createAccountingHandlers(deps: AccountingHandlerDeps): Composer<
           note: note || undefined,
         });
         clearPendingStep(ctx.from.id);
+        const expectedStr = await notifyCashBalanceUpdate({
+          api: ctx.api,
+          actor: user,
+          userService: deps.userService,
+          cashService: deps.cashService,
+          cashAccountId: step.cashAccountId,
+          actionLabel: `-${formatUzs(trf.amount)} (O‘tkazma: ${trf.transferRef})`,
+        });
         await ctx.reply(
-          `✅ Pul o‘tkazmasi bajarildi!\n• Summa: ${formatUzs(trf.amount)}\n• ID: ${trf.transferRef}`
+          `✅ Pul o‘tkazmasi bajarildi!\n• Summa: ${formatUzs(trf.amount)}\n• ID: ${trf.transferRef}` +
+            (expectedStr ? `\n• 💵 Kassangizda qoldiq: ${expectedStr}` : '')
         );
         return;
       }
@@ -429,7 +476,18 @@ export function createAccountingHandlers(deps: AccountingHandlerDeps): Composer<
           note: note || undefined,
         });
         clearPendingStep(ctx.from.id);
-        await ctx.reply(`✅ Boshlang‘ich qoldiq kiritildi: ${formatUzs(tx.amount)}`);
+        const expectedStr = await notifyCashBalanceUpdate({
+          api: ctx.api,
+          actor: user,
+          userService: deps.userService,
+          cashService: deps.cashService,
+          cashAccountId: step.cashAccountId,
+          actionLabel: `🌅 Boshlang‘ich qoldiq: +${formatUzs(tx.amount)}`,
+        });
+        await ctx.reply(
+          `✅ Boshlang‘ich qoldiq kiritildi: ${formatUzs(tx.amount)}` +
+            (expectedStr ? `\n💵 Kassada bo‘lishi kerak: ${expectedStr}` : '')
+        );
         return;
       }
 
@@ -440,7 +498,18 @@ export function createAccountingHandlers(deps: AccountingHandlerDeps): Composer<
           note: note || 'Qo‘lda kiritilgan kirim',
         });
         clearPendingStep(ctx.from.id);
-        await ctx.reply(`✅ Kassaga kirim qo‘shildi: ${formatUzs(tx.amount)}`);
+        const expectedStr = await notifyCashBalanceUpdate({
+          api: ctx.api,
+          actor: user,
+          userService: deps.userService,
+          cashService: deps.cashService,
+          cashAccountId: step.cashAccountId,
+          actionLabel: `➕ Kassaga kirim: +${formatUzs(tx.amount)}`,
+        });
+        await ctx.reply(
+          `✅ Kassaga kirim qo‘shildi: ${formatUzs(tx.amount)}` +
+            (expectedStr ? `\n💵 Kassada bo‘lishi kerak: ${expectedStr}` : '')
+        );
         return;
       }
 
