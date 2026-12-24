@@ -135,6 +135,9 @@ function makeZakasStore() {
   };
 
   const recordRepo: ParcelRecordRepository = {
+    async findById(id) {
+      return records.find((r) => r.id === id) ?? null;
+    },
     async findByCode(code) {
       return records.find((r) => r.parcelCode === code) ?? null;
     },
@@ -151,11 +154,26 @@ function makeZakasStore() {
         paymentMethod: input.paymentMethod,
         paymentId: input.paymentId ?? null,
         notes: input.notes ?? null,
-        status: 'RECORDED',
+        status: input.status ?? 'RECORDED',
         createdAt: new Date(),
       };
       records.push(rec);
       return rec;
+    },
+    async updateRecord(id, input) {
+      const rec = records.find((r) => r.id === id)!;
+      rec.parcelCode = input.parcelCode;
+      rec.amountReceived = input.amountReceived;
+      rec.paymentMethod = input.paymentMethod;
+      rec.paymentId = input.paymentId ?? null;
+      rec.notes = input.notes ?? null;
+      rec.status = input.status;
+      return rec;
+    },
+    async listEmployeeDrafts(branchId, employeeId) {
+      return records.filter(
+        (r) => r.branchId === branchId && r.employeeId === employeeId && r.status === 'DRAFT'
+      );
     },
     async listByBranchAndDateRange(branchId) {
       return records.filter((r) => r.branchId === branchId);
@@ -258,5 +276,40 @@ describe('ParcelRecord (Zakaslarni rasm va ID orqali hisobga olish)', () => {
     expect(report.totalCount).toBe(1);
     expect(report.duplicateAttempts).toHaveLength(1);
     expect(report.duplicateAttempts[0]!.parcelCode).toBe('ZK-555');
+  });
+
+  it('saves DRAFT photo without touching cash, then completes draft into RECORDED + CASH payment', async () => {
+    const { cashService, recordService } = makeZakasStore();
+
+    const draft = await recordService.createDraftRecord(emp1, 'draft-photo-1');
+    expect(draft.status).toBe('DRAFT');
+
+    // Draft must NOT affect cash or unpaidCount
+    let report = await recordService.getAdminReport(admin);
+    expect(report.totalCount).toBe(0);
+    expect(report.draftCount).toBe(1);
+    expect(report.unpaidCount).toBe(0);
+
+    const drafts = await recordService.listEmployeeDrafts(emp1);
+    expect(drafts).toHaveLength(1);
+
+    const completed = await recordService.completeDraftRecord(emp1, {
+      draftId: draft.id,
+      parcelCode: 'zk-900',
+      amountReceived: '85000',
+      paymentMethod: 'CASH',
+      notes: 'Keyin to‘ldirildi',
+    });
+
+    expect(completed.status).toBe('RECORDED');
+    expect(completed.parcelCode).toBe('ZK-900');
+    expect(completed.paymentId).toBeTruthy();
+
+    const cashSummary = await cashService.getAccountBalanceSummary(emp1, 'acc-emp1');
+    expect(cashSummary.balance.expectedBalance.toFixed(2)).toBe('85000.00');
+
+    report = await recordService.getAdminReport(admin);
+    expect(report.totalCount).toBe(1);
+    expect(report.draftCount).toBe(0);
   });
 });

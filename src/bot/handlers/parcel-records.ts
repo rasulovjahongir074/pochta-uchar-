@@ -7,6 +7,7 @@ import { ParcelRecordService } from '../../modules/parcel-records/parcel-record.
 import { ParcelOcrService } from '../../ai/receipt/parcel-ocr.service';
 import { formatUzs } from '../../accounting/calculations/money';
 import { getLogger } from '../../utils/logger';
+import { getPendingStep } from '../scenes/conversation-state';
 
 export interface ParcelRecordOcrDeps {
   parcelOcr: ParcelOcrService;
@@ -15,7 +16,14 @@ export interface ParcelRecordOcrDeps {
 }
 
 interface ZakasWizardState {
-  step: 'WAIT_PHOTO' | 'WAIT_CODE' | 'WAIT_AMOUNT' | 'WAIT_METHOD' | 'WAIT_NOTES';
+  step:
+    | 'WAIT_PHOTO'
+    | 'WAIT_RUSH_PHOTOS'
+    | 'WAIT_CODE'
+    | 'WAIT_AMOUNT'
+    | 'WAIT_METHOD'
+    | 'WAIT_NOTES';
+  draftId?: string;
   photoFileId?: string;
   parcelCode?: string;
   ocrAmount?: string;
@@ -54,14 +62,119 @@ export function createParcelRecordHandlers(
 
   // 📦 Yangi zakas qo‘shish
   composer.hears(MENU_LABELS.NEW_PARCEL_RECORD, async (ctx) => {
+    const user = ctx.authUser!;
     zakasWizardMap.set(ctx.from!.id, {
       step: 'WAIT_PHOTO',
       createdAt: Date.now(),
     });
+
+    const drafts = await service.listEmployeeDrafts(user);
+    const kb = new InlineKeyboard().text(
+      '📸 Shoshilinch rejim (keyin to‘ldirish)',
+      'zk_rush_mode'
+    );
+    if (drafts.length > 0) {
+      kb.row().text(`⏳ Tugallanmagan zakaslar (${drafts.length} ta)`, 'zk_list_drafts');
+    }
+
     await ctx.reply(
-      '📦 *Yangi zakas qo‘shish (1/5)*\n\nIltimos, zakas rasmini yuboring.\n_(Bekor qilish: /cancel)_',
+      '📦 *Yangi zakas qo‘shish (1/5)*\n\n' +
+        'Iltimos, zakas rasmini yuboring.\n' +
+        '_(Tez usul: rasm tagiga `ZK-1024 150000 naqd` deb yozib yuboring. Bekor qilish: /cancel)_',
+      { parse_mode: 'Markdown', reply_markup: kb }
+    );
+  });
+
+  composer.callbackQuery('zk_rush_mode', async (ctx) => {
+    zakasWizardMap.set(ctx.from.id, {
+      step: 'WAIT_RUSH_PHOTOS',
+      createdAt: Date.now(),
+    });
+    await ctx.answerCallbackQuery();
+    await ctx.reply(
+      '📸 *Shoshilinch rejim yoqildi!*\n\n' +
+        'Endi faqat zakas rasmlarini ketma-ket tashlayvering — hammasi saqlanib turadi.\n' +
+        'Bo‘shaganingizda *📦 Yangi zakas qo‘shish → ⏳ Tugallanmagan zakaslar* orqali ID va summasini kiritasiz.\n' +
+        '_(To‘xtatish: /cancel)_',
       { parse_mode: 'Markdown' }
     );
+  });
+
+  composer.callbackQuery('zk_list_drafts', async (ctx) => {
+    const user = ctx.authUser!;
+    const drafts = await service.listEmployeeDrafts(user);
+    await ctx.answerCallbackQuery();
+
+    if (drafts.length === 0) {
+      await ctx.reply('✅ Hozircha tugallanmagan zakaslar yo‘q.');
+      return;
+    }
+
+    const first = drafts[0]!;
+    const kb = new InlineKeyboard().text('✏️ Shu zakasni to‘ldirish', `zk_fill_draft:${first.id}`);
+    await ctx.replyWithPhoto(first.photoFileId, {
+      caption:
+        `⏳ Tugallanmagan zakaslar: ${drafts.length} ta (1-chisi ko‘rsatilmoqda)\n` +
+        `🕒 Yuborilgan vaqt: ${first.createdAt.toLocaleString()}`,
+      reply_markup: kb,
+    });
+  });
+
+  composer.callbackQuery(/^zk_fill_draft:(.+)$/, async (ctx) => {
+    const draftId = ctx.match[1]!;
+    const drafts = await service.listEmployeeDrafts(ctx.authUser!);
+    const draft = drafts.find((d) => d.id === draftId);
+
+    if (!draft) {
+      await ctx.answerCallbackQuery({ text: 'Bu zakas topilmadi yoki yakunlangan.', show_alert: true });
+      return;
+    }
+
+    const state: ZakasWizardState = {
+      step: 'WAIT_CODE',
+      draftId: draft.id,
+      photoFileId: draft.photoFileId,
+      createdAt: Date.now(),
+    };
+    zakasWizardMap.set(ctx.from.id, state);
+    await ctx.answerCallbackQuery();
+
+    if (ocrDeps && ocrDeps.isConfigured()) {
+      try {
+        const fileRes = await fetch(
+          `https://api.telegram.org/bot${ocrDeps.botToken}/getFile?file_id=${encodeURIComponent(draft.photoFileId)}`
+        );
+        const fileJson = (await fileRes.json()) as {
+          ok: boolean;
+          result?: { file_path?: string };
+        };
+        if (fileJson.ok && fileJson.result?.file_path) {
+          const url = `https://api.telegram.org/file/bot${ocrDeps.botToken}/${fileJson.result.file_path}`;
+          const ocr = await ocrDeps.parcelOcr.extractFromPhotoUrl(url);
+          if (ocr.visibleAmount && /^\d+(\.\d{1,2})?$/.test(ocr.visibleAmount.replace(/[,_\s]/g, ''))) {
+            state.ocrAmount = ocr.visibleAmount.replace(/[,_\s]/g, '');
+          }
+          const detectedId = ocr.parcelCode ?? ocr.trackingNumber;
+          if (detectedId) {
+            const cleanCode = service.normalizeCode(detectedId);
+            const kb = new InlineKeyboard().text(`✅ Ha, shu ID: ${cleanCode}`, `zk_ocr_id:${cleanCode}`);
+            await ctx.reply(
+              `🤖 *AI rasmdan topdi:*\n• Zakas ID: \`${cleanCode}\`\n` +
+                (state.ocrAmount ? `• Ko‘ringan summa: ${formatUzs(state.ocrAmount)}\n` : '') +
+                `\nTasdiqlaysizmi yoki boshqa Zakas ID kiriting:`,
+              { parse_mode: 'Markdown', reply_markup: kb }
+            );
+            return;
+          }
+        }
+      } catch (err) {
+        getLogger().warn({ err }, 'Draft OCR failed, falling back to manual ID entry');
+      }
+    }
+
+    await ctx.reply('*2/5.* Zakas ID raqamini kiriting (masalan: `ZK-1024`):', {
+      parse_mode: 'Markdown',
+    });
   });
 
   composer.command('cancel', async (ctx, next) => {
@@ -75,9 +188,27 @@ export function createParcelRecordHandlers(
 
   // 1-qadam: Rasm qabul qilish (shuningdek: rasm + caption bilan 1-xabarda tez saqlash!)
   composer.on('message:photo', async (ctx, next) => {
+    // Do not intercept if user is inside another module's photo step (e.g. Expense receipt)
+    if (getPendingStep(ctx.from.id)) {
+      await next();
+      return;
+    }
+
     const caption = ctx.message.caption?.trim() ?? '';
     const photos = ctx.message.photo;
     const bestPhoto = photos[photos.length - 1];
+
+    const state = getWizard(ctx.from.id);
+
+    // Shoshilinch rejim: faqat rasm tashlash
+    if (state && state.step === 'WAIT_RUSH_PHOTOS' && bestPhoto) {
+      await service.createDraftRecord(ctx.authUser!, bestPhoto.file_id);
+      const drafts = await service.listEmployeeDrafts(ctx.authUser!);
+      await ctx.reply(
+        `📸 Saqlandi! (Jami tugallanmagan: ${drafts.length} ta)\nKeyingi rasmni tashlang yoki /cancel bosing.`
+      );
+      return;
+    }
 
     // Fast 1-message mode: Photo + caption like "ZK-1024 150000 naqd" or "ZK-1024 0"
     if (caption && bestPhoto) {
@@ -121,7 +252,6 @@ export function createParcelRecordHandlers(
       }
     }
 
-    const state = getWizard(ctx.from.id);
     if (!state || state.step !== 'WAIT_PHOTO') {
       await next();
       return;
@@ -286,12 +416,19 @@ export function createParcelRecordHandlers(
 
     const user = ctx.authUser!;
     try {
-      const record = await service.createParcelRecord(user, {
-        parcelCode: state.parcelCode!,
-        photoFileId: state.photoFileId!,
-        amountReceived: state.amountReceived!,
-        paymentMethod: state.paymentMethod!,
-      });
+      const record = state.draftId
+        ? await service.completeDraftRecord(user, {
+            draftId: state.draftId,
+            parcelCode: state.parcelCode!,
+            amountReceived: state.amountReceived!,
+            paymentMethod: state.paymentMethod!,
+          })
+        : await service.createParcelRecord(user, {
+            parcelCode: state.parcelCode!,
+            photoFileId: state.photoFileId!,
+            amountReceived: state.amountReceived!,
+            paymentMethod: state.paymentMethod!,
+          });
       zakasWizardMap.delete(ctx.from.id);
       await ctx.answerCallbackQuery({ text: 'Saqlandi!' });
       await ctx.reply(
@@ -452,13 +589,21 @@ export function createParcelRecordHandlers(
 
     if (state.step === 'WAIT_NOTES') {
       try {
-        const record = await service.createParcelRecord(user, {
-          parcelCode: state.parcelCode!,
-          photoFileId: state.photoFileId!,
-          amountReceived: state.amountReceived!,
-          paymentMethod: state.paymentMethod!,
-          notes: text,
-        });
+        const record = state.draftId
+          ? await service.completeDraftRecord(user, {
+              draftId: state.draftId,
+              parcelCode: state.parcelCode!,
+              amountReceived: state.amountReceived!,
+              paymentMethod: state.paymentMethod!,
+              notes: text,
+            })
+          : await service.createParcelRecord(user, {
+              parcelCode: state.parcelCode!,
+              photoFileId: state.photoFileId!,
+              amountReceived: state.amountReceived!,
+              paymentMethod: state.paymentMethod!,
+              notes: text,
+            });
         zakasWizardMap.delete(ctx.from.id);
         await ctx.reply(
           `✅ *Zakas muvaffaqiyatli ro‘yxatga olindi!*\n\n` +

@@ -140,6 +140,7 @@ enum ParcelRecordPaymentMethod {
 }
 
 enum ParcelRecordStatus {
+  DRAFT
   RECORDED
   DUPLICATE_FLAGGED
   CANCELLED

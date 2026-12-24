@@ -1,5 +1,6 @@
 import {
   ParcelRecordPaymentMethod,
+  ParcelRecordStatus,
   Prisma,
   PrismaClient,
 } from '@prisma/client';
@@ -11,6 +12,18 @@ import {
 
 export class PrismaParcelRecordRepository implements ParcelRecordRepository {
   constructor(private readonly prisma: PrismaClient) {}
+
+  async findById(id: string): Promise<ParcelRecordDTO | null> {
+    const rec = await this.prisma.parcelRecord.findUnique({
+      where: { id },
+      include: { employee: { select: { fullName: true } } },
+    });
+    if (!rec) return null;
+    return {
+      ...rec,
+      employeeName: rec.employee.fullName,
+    };
+  }
 
   async findByCode(parcelCode: string): Promise<ParcelRecordDTO | null> {
     const rec = await this.prisma.parcelRecord.findUnique({
@@ -34,6 +47,7 @@ export class PrismaParcelRecordRepository implements ParcelRecordRepository {
     paymentMethod: ParcelRecordPaymentMethod;
     paymentId?: string | null;
     notes?: string | null;
+    status?: ParcelRecordStatus;
   }): Promise<ParcelRecordDTO> {
     const created = await this.prisma.parcelRecord.create({
       data: {
@@ -46,6 +60,7 @@ export class PrismaParcelRecordRepository implements ParcelRecordRepository {
         paymentMethod: input.paymentMethod,
         paymentId: input.paymentId ?? null,
         notes: input.notes ?? null,
+        status: input.status ?? ParcelRecordStatus.RECORDED,
       },
       include: { employee: { select: { fullName: true } } },
     });
@@ -54,6 +69,53 @@ export class PrismaParcelRecordRepository implements ParcelRecordRepository {
       ...created,
       employeeName: created.employee.fullName,
     };
+  }
+
+  async updateRecord(
+    id: string,
+    input: {
+      parcelCode: string;
+      amountReceived: Prisma.Decimal;
+      paymentMethod: ParcelRecordPaymentMethod;
+      paymentId?: string | null;
+      notes?: string | null;
+      status: ParcelRecordStatus;
+    }
+  ): Promise<ParcelRecordDTO> {
+    const updated = await this.prisma.parcelRecord.update({
+      where: { id },
+      data: {
+        parcelCode: input.parcelCode,
+        amountReceived: input.amountReceived,
+        paymentMethod: input.paymentMethod,
+        paymentId: input.paymentId ?? null,
+        notes: input.notes ?? null,
+        status: input.status,
+      },
+      include: { employee: { select: { fullName: true } } },
+    });
+
+    return {
+      ...updated,
+      employeeName: updated.employee.fullName,
+    };
+  }
+
+  async listEmployeeDrafts(branchId: string, employeeId: string): Promise<ParcelRecordDTO[]> {
+    const list = await this.prisma.parcelRecord.findMany({
+      where: {
+        branchId,
+        employeeId,
+        status: ParcelRecordStatus.DRAFT,
+      },
+      include: { employee: { select: { fullName: true } } },
+      orderBy: { createdAt: 'asc' },
+    });
+
+    return list.map((r) => ({
+      ...r,
+      employeeName: r.employee.fullName,
+    }));
   }
 
   async listByBranchAndDateRange(

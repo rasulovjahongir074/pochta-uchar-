@@ -3,6 +3,7 @@ import {
   ParcelRecordStatus,
   Prisma,
 } from '@prisma/client';
+import { randomUUID } from 'node:crypto';
 import { AuthUser } from '../../types/bot';
 import {
   MoneyInput,
@@ -39,6 +40,7 @@ export interface DuplicateAttemptDTO {
 export interface ParcelRecordAdminReport {
   date: Date;
   totalCount: number;
+  draftCount: number;
   cashTotal: Prisma.Decimal;
   clickTotal: Prisma.Decimal;
   unpaidCount: number;
@@ -55,6 +57,7 @@ export interface ParcelRecordAdminReport {
 }
 
 export interface ParcelRecordRepository {
+  findById(id: string): Promise<ParcelRecordDTO | null>;
   findByCode(parcelCode: string): Promise<ParcelRecordDTO | null>;
   createRecord(input: {
     branchId: string;
@@ -66,7 +69,20 @@ export interface ParcelRecordRepository {
     paymentMethod: ParcelRecordPaymentMethod;
     paymentId?: string | null;
     notes?: string | null;
+    status?: ParcelRecordStatus;
   }): Promise<ParcelRecordDTO>;
+  updateRecord(
+    id: string,
+    input: {
+      parcelCode: string;
+      amountReceived: Prisma.Decimal;
+      paymentMethod: ParcelRecordPaymentMethod;
+      paymentId?: string | null;
+      notes?: string | null;
+      status: ParcelRecordStatus;
+    }
+  ): Promise<ParcelRecordDTO>;
+  listEmployeeDrafts(branchId: string, employeeId: string): Promise<ParcelRecordDTO[]>;
   listByBranchAndDateRange(
     branchId: string,
     from: Date,
@@ -196,6 +212,109 @@ export class ParcelRecordService {
     return record;
   }
 
+  async createDraftRecord(
+    actor: AuthUser,
+    photoFileId: string
+  ): Promise<ParcelRecordDTO> {
+    const cleanFileId = photoFileId.trim();
+    if (!cleanFileId) {
+      throw new Error('INVALID_INPUT: Zakas rasmi majburiy.');
+    }
+
+    const tempCode = `DRAFT-${randomUUID().slice(0, 8).toUpperCase()}`;
+    return this.repo.createRecord({
+      branchId: actor.branchId,
+      parcelCode: tempCode,
+      photoFileId: cleanFileId,
+      employeeId: actor.id,
+      amountReceived: ZERO,
+      paymentMethod: 'NONE',
+      paymentId: null,
+      status: 'DRAFT',
+    });
+  }
+
+  async listEmployeeDrafts(actor: AuthUser): Promise<ParcelRecordDTO[]> {
+    return this.repo.listEmployeeDrafts(actor.branchId, actor.id);
+  }
+
+  async completeDraftRecord(
+    actor: AuthUser,
+    input: {
+      draftId: string;
+      parcelCode: string;
+      amountReceived: MoneyInput;
+      paymentMethod: ParcelRecordPaymentMethod;
+      notes?: string;
+    }
+  ): Promise<ParcelRecordDTO> {
+    const draft = await this.repo.findById(input.draftId);
+    if (!draft || draft.branchId !== actor.branchId) {
+      throw new Error('NOT_FOUND: Tugallanmagan zakas topilmadi.');
+    }
+    if (draft.status !== 'DRAFT') {
+      throw new Error('INVALID_OPERATION: Ushbu zakas allaqachon yakunlangan.');
+    }
+    if (actor.role !== 'ADMIN' && draft.employeeId !== actor.id) {
+      throw new Error('FORBIDDEN: Boshqa xodimning qoralamasini tahrirlash taqiqlanadi.');
+    }
+
+    const parcelCode = this.normalizeCode(input.parcelCode);
+    const amount = assertNonNegativeAmount(input.amountReceived, 'Qabul qilingan summa');
+
+    if (amount.gt(ZERO) && input.paymentMethod === 'NONE') {
+      throw new Error(
+        'INVALID_INPUT: Summa 0 dan katta bo‘lganda to‘lov turini (Naqd yoki Click) tanlang.'
+      );
+    }
+
+    const effectiveMethod: ParcelRecordPaymentMethod = amount.eq(ZERO)
+      ? 'NONE'
+      : input.paymentMethod;
+
+    const dup = await this.checkDuplicate(actor, parcelCode);
+    if (dup.isDuplicate) {
+      throw new Error('DUPLICATE: ⚠️ Bu zakas ID avval ro‘yxatga olingan.');
+    }
+
+    let paymentId: string | null = null;
+    if (effectiveMethod === 'CASH' || effectiveMethod === 'CLICK') {
+      const payment = await this.paymentService.recordPayment(actor, {
+        amount,
+        method: effectiveMethod,
+        category: 'PARCEL_COD',
+        idempotencyKey: `PARCEL-REC-${parcelCode}`,
+        note: `Zakas #${parcelCode}${input.notes ? ` — ${input.notes.trim()}` : ''}`,
+      });
+      paymentId = payment.id;
+    }
+
+    const updated = await this.repo.updateRecord(draft.id, {
+      parcelCode,
+      amountReceived: amount,
+      paymentMethod: effectiveMethod,
+      paymentId,
+      notes: input.notes?.trim() || null,
+      status: 'RECORDED',
+    });
+
+    await this.auditService.log({
+      userId: actor.id,
+      branchId: actor.branchId,
+      action: 'PARCEL_RECORD_COMPLETED_FROM_DRAFT',
+      entityType: 'ParcelRecord',
+      entityId: updated.id,
+      details: {
+        parcelCode,
+        amountReceived: amount.toFixed(2),
+        paymentMethod: effectiveMethod,
+        paymentId,
+      },
+    });
+
+    return updated;
+  }
+
   async getAdminReport(
     actor: AuthUser,
     date: Date = new Date()
@@ -209,10 +328,13 @@ export class ParcelRecordService {
     );
     const to = new Date(from.getTime() + 24 * 60 * 60 * 1000 - 1);
 
-    const [records, duplicateAttempts] = await Promise.all([
+    const [allRecords, duplicateAttempts] = await Promise.all([
       this.repo.listByBranchAndDateRange(actor.branchId, from, to),
       this.repo.listDuplicateAttempts(actor.branchId, from, to),
     ]);
+
+    const draftCount = allRecords.filter((r) => r.status === 'DRAFT').length;
+    const records = allRecords.filter((r) => r.status !== 'DRAFT');
 
     let cashTotal = ZERO;
     let clickTotal = ZERO;
@@ -257,6 +379,7 @@ export class ParcelRecordService {
     return {
       date: from,
       totalCount: records.length,
+      draftCount,
       cashTotal,
       clickTotal,
       unpaidCount,
