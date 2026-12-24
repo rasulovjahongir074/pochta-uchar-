@@ -33,6 +33,7 @@ const envSchema = z.object({
   ADMIN_WEB_PASSWORD: z.string().min(4).default('admin1234'),
   SESSION_SECRET: z.string().min(8).default('uchar-express-secret-key'),
   OPENAI_API_KEY: z.string().optional().default(''),
+  OPENAI_BASE_URL: z.string().optional().default(''),
   OPENAI_MODEL: z.string().default('gpt-4o-mini'),
 });
 

@@ -67,7 +67,11 @@ async function bootstrap(): Promise<void> {
     cashService
   );
 
-  const llmClient = new OpenAiClient(env.OPENAI_API_KEY, env.OPENAI_MODEL);
+  const llmClient = new OpenAiClient(
+    env.OPENAI_API_KEY,
+    env.OPENAI_MODEL,
+    env.OPENAI_BASE_URL
+  );
   const financeAi = new FinanceAiService(reportService, llmClient);
   const directorAi = new DirectorAiService(reportService, llmClient);
   const parcelAi = new ParcelAiService(parcelRepo);
