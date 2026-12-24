@@ -1,11 +1,17 @@
 import { z } from 'zod';
 import { LlmClient } from '../openai-client';
 
+const NullableStr = z
+  .union([z.string(), z.number()])
+  .nullable()
+  .optional()
+  .transform((v) => (v === null || v === undefined ? null : String(v)));
+
 export const ReceiptOcrSchema = z.object({
-  amount: z.string().nullable(),
-  date: z.string().nullable(),
-  merchant: z.string().nullable(),
-  receiptNumber: z.string().nullable(),
+  amount: NullableStr,
+  date: NullableStr,
+  merchant: NullableStr,
+  receiptNumber: NullableStr,
 });
 
 export type ReceiptOcrResult = z.infer<typeof ReceiptOcrSchema>;

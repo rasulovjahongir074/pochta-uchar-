@@ -255,7 +255,17 @@ export function createParcelRecordHandlers(
       }
     }
 
-    if (!state || state.step !== 'WAIT_PHOTO') {
+    let activeState = state;
+    if (!activeState) {
+      // Allow sending a photo directly without clicking "Yangi zakas qo'shish" first
+      activeState = {
+        step: 'WAIT_PHOTO',
+        createdAt: Date.now(),
+      };
+      zakasWizardMap.set(ctx.from.id, activeState);
+    }
+
+    if (activeState.step !== 'WAIT_PHOTO') {
       await next();
       return;
     }
@@ -265,8 +275,8 @@ export function createParcelRecordHandlers(
       return;
     }
 
-    state.photoFileId = bestPhoto.file_id;
-    state.step = 'WAIT_CODE';
+    activeState.photoFileId = bestPhoto.file_id;
+    activeState.step = 'WAIT_CODE';
 
     // Optional AI OCR (never auto-saves; asks employee for confirmation)
     if (ocrDeps && ocrDeps.isConfigured()) {
@@ -285,7 +295,7 @@ export function createParcelRecordHandlers(
           const dataUrl = `data:image/jpeg;base64,${imgBuf.toString('base64')}`;
           const ocr = await ocrDeps.parcelOcr.extractFromPhotoUrl(dataUrl);
           if (ocr.visibleAmount && /^\d+(\.\d{1,2})?$/.test(ocr.visibleAmount.replace(/[,_\s]/g, ''))) {
-            state.ocrAmount = ocr.visibleAmount.replace(/[,_\s]/g, '');
+            activeState.ocrAmount = ocr.visibleAmount.replace(/[,_\s]/g, '');
           }
           const detectedId = ocr.parcelCode ?? ocr.trackingNumber;
           if (detectedId) {
@@ -294,7 +304,7 @@ export function createParcelRecordHandlers(
             await ctx.reply(
               `✅ Rasm qabul qilindi.\n\n🤖 *AI rasmdan topdi:*\n` +
                 `• Zakas ID: \`${cleanCode}\`\n` +
-                (state.ocrAmount ? `• Ko‘ringan summa: ${formatUzs(state.ocrAmount)}\n` : '') +
+                (activeState.ocrAmount ? `• Ko‘ringan summa: ${formatUzs(activeState.ocrAmount)}\n` : '') +
                 `\nTasdiqlaysizmi yoki boshqa Zakas ID kiriting:`,
               { parse_mode: 'Markdown', reply_markup: kb }
             );

@@ -280,7 +280,7 @@ describe('AI Modules (Read-Only, Grounded, RBAC)', () => {
         return JSON.stringify({
           parcelCode: 'ZK-777',
           trackingNumber: 'UE-777',
-          visibleAmount: '125000',
+          visibleAmount: 125000,
         });
       },
     };

@@ -1,10 +1,16 @@
 import { z } from 'zod';
 import { LlmClient } from '../openai-client';
 
+const NullableStringOrNumber = z
+  .union([z.string(), z.number()])
+  .nullable()
+  .optional()
+  .transform((v) => (v === null || v === undefined ? null : String(v)));
+
 export const ParcelOcrSchema = z.object({
-  parcelCode: z.string().nullable(),
-  trackingNumber: z.string().nullable(),
-  visibleAmount: z.string().nullable(),
+  parcelCode: NullableStringOrNumber,
+  trackingNumber: NullableStringOrNumber,
+  visibleAmount: NullableStringOrNumber,
 });
 
 export type ParcelOcrResult = z.infer<typeof ParcelOcrSchema>;
