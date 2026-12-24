@@ -82,8 +82,9 @@ export function renderDashboardPage(branchName: string): string {
       <h1>📦 UCHAR EXPRESS AI — ${branchName}</h1>
     </div>
     <div class="actions">
+      <input id="dateSelect" type="date" class="btn" onchange="onDateChange()" />
       <select id="periodSelect" class="btn" onchange="loadAll()">
-        <option value="DAILY">Bugungi</option>
+        <option value="DAILY">Tanlangan kun</option>
         <option value="WEEKLY">Haftalik (7 kun)</option>
         <option value="MONTHLY">Oylik</option>
       </select>
@@ -132,6 +133,13 @@ export function renderDashboardPage(branchName: string): string {
   <script>
     const fmt = (n) => Number(n || 0).toLocaleString('uz-UZ') + " so'm";
     let currentTab = 'overview';
+    const dateEl = document.getElementById('dateSelect');
+    dateEl.value = new Date().toISOString().slice(0, 10);
+
+    function onDateChange() {
+      document.getElementById('periodSelect').value = 'DAILY';
+      loadAll();
+    }
 
     function showTab(name, el) {
       currentTab = name;
@@ -200,8 +208,10 @@ export function renderDashboardPage(branchName: string): string {
 
     async function loadAll() {
       const period = document.getElementById('periodSelect').value;
-      document.getElementById('csvLink').href = '/api/admin/export?period=' + period;
-      const res = await fetch('/api/admin/overview?period=' + period);
+      const dateVal = document.getElementById('dateSelect').value;
+      const query = 'period=' + encodeURIComponent(period) + '&date=' + encodeURIComponent(dateVal);
+      document.getElementById('csvLink').href = '/api/admin/export?' + query;
+      const res = await fetch('/api/admin/overview?' + query);
       if (res.status === 401) { location.reload(); return; }
       const d = await res.json();
 

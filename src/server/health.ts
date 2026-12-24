@@ -176,21 +176,34 @@ export function createAppServer(deps: AppServerDeps): Server {
           const periodParam = (parsedUrl.searchParams.get('period') ?? 'DAILY').toUpperCase();
           const period =
             periodParam === 'WEEKLY' || periodParam === 'MONTHLY' ? periodParam : 'DAILY';
+          const dateParam = parsedUrl.searchParams.get('date');
+          const targetDate =
+            dateParam && /^\d{4}-\d{2}-\d{2}$/.test(dateParam)
+              ? new Date(`${dateParam}T12:00:00.000Z`)
+              : new Date();
 
-          const now = new Date();
-          const thirtyDaysAgo = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000);
-          const todayStart = new Date(
-            Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate())
+          const dayStart = new Date(
+            Date.UTC(
+              targetDate.getUTCFullYear(),
+              targetDate.getUTCMonth(),
+              targetDate.getUTCDate()
+            )
           );
+          const dayEnd = new Date(dayStart.getTime() + 24 * 60 * 60 * 1000 - 1);
+          const expenseFrom =
+            period === 'DAILY'
+              ? dayStart
+              : new Date(targetDate.getTime() - 30 * 24 * 60 * 60 * 1000);
+          const expenseTo = period === 'DAILY' ? dayEnd : targetDate;
 
           const [report, zakasReport, expenses, closings, employees] = await Promise.all([
-            deps.reportService.generateReport(adminActor, period),
-            deps.parcelRecordService.getAdminReport(adminActor),
+            deps.reportService.generateReport(adminActor, period, targetDate),
+            deps.parcelRecordService.getAdminReport(adminActor, targetDate),
             deps.expenseRepo.listBranchExpenses(adminActor.branchId, {
-              from: thirtyDaysAgo,
-              to: now,
+              from: expenseFrom,
+              to: expenseTo,
             }),
-            deps.dailyClosingRepo.listByBranchAndDate(adminActor.branchId, todayStart),
+            deps.dailyClosingRepo.listByBranchAndDate(adminActor.branchId, dayStart),
             deps.userService.listBranchUsers(adminActor),
           ]);
 
@@ -202,11 +215,20 @@ export function createAppServer(deps: AppServerDeps): Server {
           const periodParam = (parsedUrl.searchParams.get('period') ?? 'DAILY').toUpperCase();
           const period =
             periodParam === 'WEEKLY' || periodParam === 'MONTHLY' ? periodParam : 'DAILY';
-          const report = await deps.reportService.generateReport(adminActor, period);
+          const dateParam = parsedUrl.searchParams.get('date');
+          const targetDate =
+            dateParam && /^\d{4}-\d{2}-\d{2}$/.test(dateParam)
+              ? new Date(`${dateParam}T12:00:00.000Z`)
+              : new Date();
+          const report = await deps.reportService.generateReport(
+            adminActor,
+            period,
+            targetDate
+          );
           const csv = deps.reportService.exportReportToCsv(report);
           res.writeHead(200, {
             'Content-Type': 'text/csv; charset=utf-8',
-            'Content-Disposition': `attachment; filename="uchar-express-${period.toLowerCase()}.csv"`,
+            'Content-Disposition': `attachment; filename="uchar-express-${period.toLowerCase()}-${targetDate.toISOString().slice(0, 10)}.csv"`,
           });
           res.end(csv);
           return;
