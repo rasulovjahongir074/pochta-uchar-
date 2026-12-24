@@ -29,7 +29,9 @@ export class OpenAiClient implements LlmClient {
     ).replace(/\/+$/, '');
 
     this.model =
-      isGroq && model === 'gpt-4o-mini' ? 'llama-3.3-70b-versatile' : model;
+      isGroq && (model === 'gpt-4o-mini' || model === 'llama-3.3-70b-versatile')
+        ? 'qwen/qwen3.8-27b'
+        : model;
   }
 
   isConfigured(): boolean {
@@ -52,7 +54,7 @@ export class OpenAiClient implements LlmClient {
 
     const effectiveModel =
       hasImage && this.baseUrl.includes('groq.com')
-        ? 'meta-llama/llama-4-scout-17b-16e-instruct'
+        ? 'qwen/qwen3.8-27b'
         : this.model;
 
     const response = await fetch(`${this.baseUrl}/chat/completions`, {

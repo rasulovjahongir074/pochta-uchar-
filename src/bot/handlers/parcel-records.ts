@@ -6,6 +6,7 @@ import { requireRole } from '../middlewares/rbac';
 import { ParcelRecordService } from '../../modules/parcel-records/parcel-record.service';
 import { ParcelOcrService } from '../../ai/receipt/parcel-ocr.service';
 import { formatUzs } from '../../accounting/calculations/money';
+import { getLogger } from '../../utils/logger';
 
 export interface ParcelRecordOcrDeps {
   parcelOcr: ParcelOcrService;
@@ -17,6 +18,7 @@ interface ZakasWizardState {
   step: 'WAIT_PHOTO' | 'WAIT_CODE' | 'WAIT_AMOUNT' | 'WAIT_METHOD' | 'WAIT_NOTES';
   photoFileId?: string;
   parcelCode?: string;
+  ocrAmount?: string;
   amountReceived?: string;
   paymentMethod?: ParcelRecordPaymentMethod;
   createdAt: number;
@@ -71,16 +73,60 @@ export function createParcelRecordHandlers(
     await next();
   });
 
-  // 1-qadam: Rasm qabul qilish
+  // 1-qadam: Rasm qabul qilish (shuningdek: rasm + caption bilan 1-xabarda tez saqlash!)
   composer.on('message:photo', async (ctx, next) => {
+    const caption = ctx.message.caption?.trim() ?? '';
+    const photos = ctx.message.photo;
+    const bestPhoto = photos[photos.length - 1];
+
+    // Fast 1-message mode: Photo + caption like "ZK-1024 150000 naqd" or "ZK-1024 0"
+    if (caption && bestPhoto) {
+      const parts = caption.split(/\s+/);
+      const codeToken = parts[0] ?? '';
+      const amountToken = (parts[1] ?? '').replace(/[,_]/g, '');
+      const methodToken = (parts[2] ?? '').toLowerCase();
+
+      if (codeToken && /^\d+(\.\d{1,2})?$/.test(amountToken)) {
+        const numAmount = Number(amountToken);
+        let method: ParcelRecordPaymentMethod = 'NONE';
+        if (numAmount > 0) {
+          if (methodToken.includes('click') || methodToken.includes('klik')) {
+            method = 'CLICK';
+          } else if (methodToken.includes('naqd') || methodToken.includes('cash')) {
+            method = 'CASH';
+          } else {
+            method = 'CASH';
+          }
+        }
+        try {
+          const record = await service.createParcelRecord(ctx.authUser!, {
+            parcelCode: codeToken,
+            photoFileId: bestPhoto.file_id,
+            amountReceived: amountToken,
+            paymentMethod: method,
+            notes: parts.slice(3).join(' ') || undefined,
+          });
+          zakasWizardMap.delete(ctx.from.id);
+          await ctx.reply(
+            `⚡ *Tezkor zakas saqlandi!*\n` +
+              `• ID: \`${record.parcelCode}\`\n` +
+              `• Summa: ${formatUzs(record.amountReceived)} (${record.paymentMethod})`,
+            { parse_mode: 'Markdown' }
+          );
+          return;
+        } catch (err) {
+          await ctx.reply(formatError(err));
+          return;
+        }
+      }
+    }
+
     const state = getWizard(ctx.from.id);
     if (!state || state.step !== 'WAIT_PHOTO') {
       await next();
       return;
     }
 
-    const photos = ctx.message.photo;
-    const bestPhoto = photos[photos.length - 1];
     if (!bestPhoto) {
       await ctx.reply('Rasmni o‘qib bo‘lmadi. Iltimos, qayta yuboring.');
       return;
@@ -102,6 +148,9 @@ export function createParcelRecordHandlers(
         if (fileJson.ok && fileJson.result?.file_path) {
           const url = `https://api.telegram.org/file/bot${ocrDeps.botToken}/${fileJson.result.file_path}`;
           const ocr = await ocrDeps.parcelOcr.extractFromPhotoUrl(url);
+          if (ocr.visibleAmount && /^\d+(\.\d{1,2})?$/.test(ocr.visibleAmount.replace(/[,_\s]/g, ''))) {
+            state.ocrAmount = ocr.visibleAmount.replace(/[,_\s]/g, '');
+          }
           const detectedId = ocr.parcelCode ?? ocr.trackingNumber;
           if (detectedId) {
             const cleanCode = service.normalizeCode(detectedId);
@@ -109,15 +158,15 @@ export function createParcelRecordHandlers(
             await ctx.reply(
               `✅ Rasm qabul qilindi.\n\n🤖 *AI rasmdan topdi:*\n` +
                 `• Zakas ID: \`${cleanCode}\`\n` +
-                (ocr.visibleAmount ? `• Ko‘ringan summa: ${ocr.visibleAmount} so‘m\n` : '') +
+                (state.ocrAmount ? `• Ko‘ringan summa: ${formatUzs(state.ocrAmount)}\n` : '') +
                 `\nTasdiqlaysizmi yoki boshqa Zakas ID kiriting:`,
               { parse_mode: 'Markdown', reply_markup: kb }
             );
             return;
           }
         }
-      } catch {
-        // Fallback to manual entry if OCR fails
+      } catch (err) {
+        getLogger().warn({ err }, 'Parcel AI OCR failed, falling back to manual ID entry');
       }
     }
 
@@ -146,13 +195,57 @@ export function createParcelRecordHandlers(
       state.parcelCode = service.normalizeCode(candidate);
       state.step = 'WAIT_AMOUNT';
       await ctx.answerCallbackQuery({ text: 'Tasdiqlandi!' });
+
+      const kb = new InlineKeyboard();
+      if (state.ocrAmount) {
+        kb.text(`🤖 ${formatUzs(state.ocrAmount)}`, `zk_amt:${state.ocrAmount}`).row();
+      }
+      kb.text('0', 'zk_amt:0')
+        .text('15 000', 'zk_amt:15000')
+        .text('25 000', 'zk_amt:25000')
+        .row()
+        .text('50 000', 'zk_amt:50000')
+        .text('100 000', 'zk_amt:100000');
+
       await ctx.reply(
-        `✅ Zakas ID: \`${state.parcelCode}\`\n\n*3/5.* Zakas uchun qabul qilingan pul summasini kiriting (agar pul qabul qilinmagan bo‘lsa, \`0\` yozing):`,
-        { parse_mode: 'Markdown' }
+        `✅ Zakas ID: \`${state.parcelCode}\`\n\n*3/5.* Qabul qilingan summani tanlang yoki yozing:`,
+        { parse_mode: 'Markdown', reply_markup: kb }
       );
     } catch (err) {
       await ctx.reply(formatError(err));
     }
+  });
+
+  composer.callbackQuery(/^zk_amt:(\d+(?:\.\d{1,2})?)$/, async (ctx) => {
+    const state = getWizard(ctx.from.id);
+    if (!state || state.step !== 'WAIT_AMOUNT') {
+      await ctx.answerCallbackQuery({ text: 'Jarayon eskirgan.' });
+      return;
+    }
+    const amt = ctx.match[1]!;
+    state.amountReceived = amt;
+    await ctx.answerCallbackQuery();
+
+    if (Number(amt) === 0) {
+      state.paymentMethod = 'NONE';
+      state.step = 'WAIT_NOTES';
+      const kb = new InlineKeyboard().text('⏭ O‘tkazib yuborish', 'zk_skip_notes');
+      await ctx.reply(
+        'Summa `0` (to‘lov yo‘q).\n\n*5/5.* Izoh kiriting (ixtiyoriy):',
+        { parse_mode: 'Markdown', reply_markup: kb }
+      );
+      return;
+    }
+
+    state.step = 'WAIT_METHOD';
+    const kb = new InlineKeyboard()
+      .text('💵 Naqd', 'zk_pay:CASH')
+      .text('💳 Click', 'zk_pay:CLICK');
+
+    await ctx.reply(`Summa: *${formatUzs(amt)}*\n\n*4/5.* To‘lov turini tanlang:`, {
+      parse_mode: 'Markdown',
+      reply_markup: kb,
+    });
   });
 
   // 4-qadam: To‘lov turini tanlash
@@ -302,9 +395,20 @@ export function createParcelRecordHandlers(
         }
         state.parcelCode = service.normalizeCode(text);
         state.step = 'WAIT_AMOUNT';
+        const kb = new InlineKeyboard();
+        if (state.ocrAmount) {
+          kb.text(`🤖 ${formatUzs(state.ocrAmount)}`, `zk_amt:${state.ocrAmount}`).row();
+        }
+        kb.text('0', 'zk_amt:0')
+          .text('15 000', 'zk_amt:15000')
+          .text('25 000', 'zk_amt:25000')
+          .row()
+          .text('50 000', 'zk_amt:50000')
+          .text('100 000', 'zk_amt:100000');
+
         await ctx.reply(
-          '*3/5.* Zakas uchun qabul qilingan pul summasini kiriting (agar pul qabul qilinmagan bo‘lsa, `0` yozing):',
-          { parse_mode: 'Markdown' }
+          '*3/5.* Qabul qilingan summani tanlang yoki yozing:',
+          { parse_mode: 'Markdown', reply_markup: kb }
         );
       } catch (err) {
         await ctx.reply(formatError(err));

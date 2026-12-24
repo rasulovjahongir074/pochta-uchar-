@@ -45,7 +45,11 @@ export class ParcelOcrService {
       { jsonMode: true }
     );
 
-    const parsed = JSON.parse(rawJson) as unknown;
+    const cleaned = rawJson
+      .replace(/^```(?:json)?\s*/i, '')
+      .replace(/\s*```$/i, '')
+      .trim();
+    const parsed = JSON.parse(cleaned) as unknown;
     return ParcelOcrSchema.parse(parsed);
   }
 }
