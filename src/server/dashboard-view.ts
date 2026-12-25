@@ -285,6 +285,21 @@ export function renderDashboardPage(branchName: string): string {
                 </td>
               </tr>\`).join('')}
           </table>
+        </div>
+        <div class="card">
+          <h2>📋 Qarzlar / Bo‘lib to‘lash</h2>
+          <table>
+            <tr><th>Nomi</th><th>Jami</th><th>Berildi</th><th>Qoldi</th><th>Holat</th><th>Rasm</th></tr>
+            \${(d.debts || []).map(db => \`
+              <tr>
+                <td><b>\${db.title}</b></td>
+                <td>\${fmt(db.totalAmount)}</td>
+                <td>\${fmt(db.paidAmount)}</td>
+                <td><b>\${fmt(Number(db.totalAmount) - Number(db.paidAmount))}</b></td>
+                <td><span class="badge \${db.status==='PAID'?'b-green':db.status==='PARTIAL'?'b-yellow':'b-red'}">\${db.status}</span></td>
+                <td>\${db.photoFileId ? \`<button class="btn" onclick="openPhoto('\${db.photoFileId}')">🖼 Rasm</button>\` : '—'}</td>
+              </tr>\`).join('')}
+          </table>
         </div>\`;
 
       // 4. Kun yakunlari

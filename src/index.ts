@@ -9,6 +9,8 @@ import { PrismaPaymentRepository } from './modules/payments/prisma-payment.repos
 import { PaymentService } from './modules/payments/payment.service';
 import { PrismaExpenseRepository } from './modules/expenses/prisma-expense.repository';
 import { ExpenseService } from './modules/expenses/expense.service';
+import { PrismaDebtRepository } from './modules/debts/prisma-debt.repository';
+import { DebtService } from './modules/debts/debt.service';
 import { PrismaDailyClosingRepository } from './accounting/closing/prisma-daily-closing.repository';
 import { DailyClosingService } from './accounting/closing/daily-closing.service';
 import { PrismaCustomerRepository } from './modules/customers/prisma-customer.repository';
@@ -45,11 +47,13 @@ async function bootstrap(): Promise<void> {
 
   const parcelRepo = new PrismaParcelRepository(prisma);
   const expenseRepo = new PrismaExpenseRepository(prisma);
+  const debtRepo = new PrismaDebtRepository(prisma);
   const paymentRepo = new PrismaPaymentRepository(prisma);
   const userService = new UserService(new PrismaUserRepository(prisma));
   const cashService = new CashService(new PrismaCashRepository(prisma));
   const paymentService = new PaymentService(paymentRepo);
   const expenseService = new ExpenseService(expenseRepo);
+  const debtService = new DebtService(debtRepo, expenseService, cashService);
   const dailyClosingRepo = new PrismaDailyClosingRepository(prisma);
   const dailyClosingService = new DailyClosingService(
     dailyClosingRepo,
@@ -86,6 +90,7 @@ async function bootstrap(): Promise<void> {
     paymentService,
     expenseService,
     dailyClosingService,
+    debtService,
     customerService,
     parcelService,
     parcelRecordService,
@@ -139,6 +144,7 @@ async function bootstrap(): Promise<void> {
     cashService,
     expenseService,
     expenseRepo,
+    debtRepo,
     paymentRepo,
     dailyClosingService,
     dailyClosingRepo,

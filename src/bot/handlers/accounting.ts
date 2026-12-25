@@ -5,11 +5,12 @@ import { MENU_LABELS } from '../keyboards/main-menu';
 import { CashService } from '../../modules/cash/cash.service';
 import { PaymentService } from '../../modules/payments/payment.service';
 import { ExpenseService } from '../../modules/expenses/expense.service';
+import { DebtService } from '../../modules/debts/debt.service';
 import { DailyClosingService, getDayRange } from '../../accounting/closing/daily-closing.service';
 import { UserService } from '../../modules/users/user.service';
 import { notifyCashBalanceUpdate } from '../../modules/notifications/cash-alert.helper';
 import { requireRole } from '../middlewares/rbac';
-import { formatUzs, ZERO, expandShortSum } from '../../accounting/calculations/money';
+import { formatUzs, ZERO, expandShortSum, toDecimal } from '../../accounting/calculations/money';
 import {
   clearPendingStep,
   getPendingStep,
@@ -21,6 +22,7 @@ export interface AccountingHandlerDeps {
   cashService: CashService;
   paymentService: PaymentService;
   expenseService: ExpenseService;
+  debtService: DebtService;
   dailyClosingService: DailyClosingService;
   userService: UserService;
 }
@@ -190,6 +192,8 @@ export function createAccountingHandlers(deps: AccountingHandlerDeps): Composer<
     const kb = new InlineKeyboard()
       .text('🚚 Yetkazib berish — 25 000 so‘m', 'exp:QUICK_DELIVERY_25000')
       .row()
+      .text('📋 Qarzlar / Bo‘lib to‘lash', 'debt:menu')
+      .row()
       .text('🏢 Filial kassasidan (Naqd)', 'exp:EXPENSE_BRANCH_CASH')
       .row()
       .text('👤 Shaxsiy mablag‘imdan', 'exp:EXPENSE_PERSONAL');
@@ -228,6 +232,88 @@ export function createAccountingHandlers(deps: AccountingHandlerDeps): Composer<
         `✅ *Yetkazib berish xarajati saqlandi!*\n` +
           `• Summa: ${formatUzs(expense.amount)}\n` +
           `• Manba: Filial kassasi` +
+          (expectedStr ? `\n• 💵 Kassada bo‘lishi kerak: *${expectedStr}*` : ''),
+        { parse_mode: 'Markdown' }
+      );
+    } catch (err) {
+      await ctx.answerCallbackQuery({ text: 'Xatolik', show_alert: true });
+      await ctx.reply(formatErrorForUser(err));
+    }
+  });
+
+  composer.callbackQuery('debt:menu', async (ctx) => {
+    await ctx.answerCallbackQuery();
+    const debts = await deps.debtService.listOpenDebts(ctx.authUser!);
+    const kb = new InlineKeyboard().text('➕ Yangi qarz / bo‘lib to‘lash', 'debt:new').row();
+
+    const lines = ['📋 *Qarzlar / Bo‘lib to‘lash daftari*\n'];
+    if (debts.length === 0) {
+      lines.push('✅ Hozircha ochiq qarzlar yo‘q.');
+    } else {
+      for (const d of debts) {
+        const rem = toDecimal(d.totalAmount).minus(toDecimal(d.paidAmount));
+        lines.push(
+          `• *${d.title}*\n  Jami: ${formatUzs(d.totalAmount)} | Berildi: ${formatUzs(d.paidAmount)} | *Qoldi: ${formatUzs(rem)}*`
+        );
+        kb.text(`💵 To‘lash: ${d.title.slice(0, 15)} (${formatUzs(rem)})`, `debt:pay:${d.id}`).row();
+      }
+    }
+
+    await ctx.reply(lines.join('\n'), { parse_mode: 'Markdown', reply_markup: kb });
+  });
+
+  composer.callbackQuery('debt:new', async (ctx) => {
+    setPendingStep(ctx.from.id, { action: 'DEBT_CREATE' });
+    await ctx.answerCallbackQuery();
+    await ctx.reply(
+      `📋 *Yangi qarz / bo‘lib to‘lash*\n\n` +
+        `Jami summa, hozir berilgan summa va sababni yozing (xohlasangiz **rasm** bilan birga yuboring):\n` +
+        `Masalan: \`40 25 Taksi katta karobka\`\n` +
+        `_(Agar hozir hech narsa bermagan bo‘lsangiz: \`40 0 Taksi katta karobka\`. Bekor qilish: /cancel)_`,
+      { parse_mode: 'Markdown' }
+    );
+  });
+
+  composer.callbackQuery(/^debt:pay:(.+)$/, async (ctx) => {
+    const debtId = ctx.match[1]!;
+    const debts = await deps.debtService.listOpenDebts(ctx.authUser!);
+    const debt = debts.find((d) => d.id === debtId);
+    if (!debt) {
+      await ctx.answerCallbackQuery({ text: 'Qarz topilmadi.', show_alert: true });
+      return;
+    }
+    const rem = toDecimal(debt.totalAmount).minus(toDecimal(debt.paidAmount));
+    setPendingStep(ctx.from.id, { action: 'DEBT_PAY_INSTALLMENT', debtId });
+    await ctx.answerCallbackQuery();
+
+    const kb = new InlineKeyboard().text(
+      `✅ Qolganini to‘liq yopish (${formatUzs(rem)})`,
+      `debt:pay_full:${debt.id}:${rem.toFixed(0)}`
+    );
+    await ctx.reply(
+      `💵 *${debt.title}* uchun qancha to‘layapsiz?\nQolgan qarz: *${formatUzs(rem)}*`,
+      { parse_mode: 'Markdown', reply_markup: kb }
+    );
+  });
+
+  composer.callbackQuery(/^debt:pay_full:([^:]+):(\d+(?:\.\d{1,2})?)$/, async (ctx) => {
+    const debtId = ctx.match[1]!;
+    const payAmount = ctx.match[2]!;
+    const user = ctx.authUser!;
+    try {
+      const updated = await deps.debtService.payInstallment(user, { debtId, payAmount });
+      clearPendingStep(ctx.from.id);
+      const expectedStr = await notifyCashBalanceUpdate({
+        api: ctx.api,
+        actor: user,
+        userService: deps.userService,
+        cashService: deps.cashService,
+        actionLabel: `-${formatUzs(payAmount)} (Qarz yopildi: ${updated.title})`,
+      });
+      await ctx.answerCallbackQuery({ text: 'To‘liq yopildi!' });
+      await ctx.reply(
+        `✅ *Qarz to‘liq yopildi!* (${updated.title})\n` +
+          `• To‘landi: ${formatUzs(payAmount)}` +
           (expectedStr ? `\n• 💵 Kassada bo‘lishi kerak: *${expectedStr}*` : ''),
         { parse_mode: 'Markdown' }
       );
@@ -279,6 +365,57 @@ export function createAccountingHandlers(deps: AccountingHandlerDeps): Composer<
         );
         clearPendingStep(ctx.from.id);
         await ctx.reply('✅ Click to‘lov cheki rasmi saqlandi!');
+      } catch (err) {
+        await ctx.reply(formatErrorForUser(err));
+      }
+      return;
+    }
+
+    if (step.action === 'DEBT_CREATE') {
+      if (!bestPhoto) {
+        await ctx.reply('Rasmni o‘qib bo‘lmadi. Qayta yuboring.');
+        return;
+      }
+      const caption = ctx.message.caption?.trim() ?? '';
+      const parts = caption.split(/\s+/);
+      const totalAmt = expandShortSum(parts[0] ?? '');
+      const paidAmt = expandShortSum(parts[1] ?? '');
+      const title = parts.slice(2).join(' ').trim();
+      if (!/^\d+(\.\d{1,2})?$/.test(totalAmt) || !/^\d+(\.\d{1,2})?$/.test(paidAmt) || title.length < 2) {
+        await ctx.reply(
+          '❌ Rasm izohiga yozing: `JamiSumma BerilganSumma Sabab`\nMasalan: `40 25 Taksi katta karobka`',
+          { parse_mode: 'Markdown' }
+        );
+        return;
+      }
+      try {
+        const debt = await deps.debtService.createDebt(ctx.authUser!, {
+          title,
+          totalAmount: totalAmt,
+          initialPaidAmount: paidAmt,
+          photoFileId: bestPhoto.file_id,
+        });
+        clearPendingStep(ctx.from.id);
+        const rem = toDecimal(debt.totalAmount).minus(toDecimal(debt.paidAmount));
+        const expectedStr =
+          Number(paidAmt) > 0
+            ? await notifyCashBalanceUpdate({
+                api: ctx.api,
+                actor: ctx.authUser!,
+                userService: deps.userService,
+                cashService: deps.cashService,
+                actionLabel: `-${formatUzs(paidAmt)} (Qarz: ${debt.title})`,
+              })
+            : '';
+        await ctx.reply(
+          `✅ *Qarz rasm bilan saqlandi!*\n` +
+            `• Nomi: ${debt.title}\n` +
+            `• Jami: ${formatUzs(debt.totalAmount)}\n` +
+            `• Hozir berildi: ${formatUzs(debt.paidAmount)}\n` +
+            `• *Qoldi:* ${formatUzs(rem)}` +
+            (expectedStr ? `\n• 💵 Kassada bo‘lishi kerak: *${expectedStr}*` : ''),
+          { parse_mode: 'Markdown' }
+        );
       } catch (err) {
         await ctx.reply(formatErrorForUser(err));
       }
@@ -460,6 +597,8 @@ export function createAccountingHandlers(deps: AccountingHandlerDeps): Composer<
     'CASH_OPENING_BALANCE',
     'CASH_MANUAL_INFLOW',
     'CLICK_RECONCILE',
+    'DEBT_CREATE',
+    'DEBT_PAY_INSTALLMENT',
   ]);
 
   composer.on('message:text', async (ctx, next) => {
@@ -541,6 +680,70 @@ export function createAccountingHandlers(deps: AccountingHandlerDeps): Composer<
     const text = ctx.message.text;
 
     try {
+      if (step.action === 'DEBT_CREATE') {
+        const parts = text.split(/\s+/);
+        const totalAmt = expandShortSum(parts[0] ?? '');
+        const paidAmt = expandShortSum(parts[1] ?? '');
+        const title = parts.slice(2).join(' ').trim();
+        if (!/^\d+(\.\d{1,2})?$/.test(totalAmt) || !/^\d+(\.\d{1,2})?$/.test(paidAmt) || title.length < 2) {
+          throw new Error('INVALID_INPUT: Format: JamiSumma BerilganSumma Sabab (masalan: 40 25 Taksi)');
+        }
+        const debt = await deps.debtService.createDebt(user, {
+          title,
+          totalAmount: totalAmt,
+          initialPaidAmount: paidAmt,
+        });
+        clearPendingStep(ctx.from.id);
+        const rem = toDecimal(debt.totalAmount).minus(toDecimal(debt.paidAmount));
+        const expectedStr =
+          Number(paidAmt) > 0
+            ? await notifyCashBalanceUpdate({
+                api: ctx.api,
+                actor: user,
+                userService: deps.userService,
+                cashService: deps.cashService,
+                actionLabel: `-${formatUzs(paidAmt)} (Qarz: ${debt.title})`,
+              })
+            : '';
+        await ctx.reply(
+          `✅ *Qarz saqlandi!*\n` +
+            `• Nomi: ${debt.title}\n` +
+            `• Jami: ${formatUzs(debt.totalAmount)}\n` +
+            `• Berildi: ${formatUzs(debt.paidAmount)}\n` +
+            `• *Qoldi:* ${formatUzs(rem)}` +
+            (expectedStr ? `\n• 💵 Kassada bo‘lishi kerak: *${expectedStr}*` : ''),
+          { parse_mode: 'Markdown' }
+        );
+        return;
+      }
+
+      if (step.action === 'DEBT_PAY_INSTALLMENT' && step.debtId) {
+        const { amount: payAmt, note: payNote } = parseAmountAndNote(text);
+        const updated = await deps.debtService.payInstallment(user, {
+          debtId: step.debtId,
+          payAmount: payAmt,
+          note: payNote || undefined,
+        });
+        clearPendingStep(ctx.from.id);
+        const rem = toDecimal(updated.totalAmount).minus(toDecimal(updated.paidAmount));
+        const expectedStr = await notifyCashBalanceUpdate({
+          api: ctx.api,
+          actor: user,
+          userService: deps.userService,
+          cashService: deps.cashService,
+          actionLabel: `-${formatUzs(payAmt)} (Qarz to‘lovi: ${updated.title})`,
+        });
+        await ctx.reply(
+          `✅ *Qarz to‘lovi saqlandi!*\n` +
+            `• Nomi: ${updated.title}\n` +
+            `• To‘landi: ${formatUzs(payAmt)}\n` +
+            `• *Qoldi:* ${formatUzs(rem)}` +
+            (expectedStr ? `\n• 💵 Kassada bo‘lishi kerak: *${expectedStr}*` : ''),
+          { parse_mode: 'Markdown' }
+        );
+        return;
+      }
+
       const { amount, note } = parseAmountAndNote(text);
 
       if (step.action.startsWith('PAYMENT_')) {

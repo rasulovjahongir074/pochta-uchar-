@@ -4,6 +4,7 @@ import { UserService } from '../modules/users/user.service';
 import { CashService } from '../modules/cash/cash.service';
 import { PaymentService } from '../modules/payments/payment.service';
 import { ExpenseService } from '../modules/expenses/expense.service';
+import { DebtService } from '../modules/debts/debt.service';
 import { DailyClosingService } from '../accounting/closing/daily-closing.service';
 import { CustomerService } from '../modules/customers/customer.service';
 import { ParcelService } from '../modules/parcels/parcel.service';
@@ -34,6 +35,7 @@ export interface CreateBotOptions {
   cashService: CashService;
   paymentService: PaymentService;
   expenseService: ExpenseService;
+  debtService: DebtService;
   dailyClosingService: DailyClosingService;
   customerService: CustomerService;
   parcelService: ParcelService;
@@ -88,6 +90,7 @@ export function createBot(options: CreateBotOptions): Bot<BotContext> {
       cashService: options.cashService,
       paymentService: options.paymentService,
       expenseService: options.expenseService,
+      debtService: options.debtService,
       dailyClosingService: options.dailyClosingService,
       userService: options.userService,
     })
