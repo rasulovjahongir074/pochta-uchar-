@@ -315,6 +315,98 @@ export class ParcelRecordService {
     return updated;
   }
 
+  async findByCode(actor: AuthUser, rawCode: string): Promise<ParcelRecordDTO | null> {
+    const parcelCode = this.normalizeCode(rawCode);
+    const rec = await this.repo.findByCode(parcelCode);
+    if (!rec || rec.branchId !== actor.branchId) {
+      return null;
+    }
+    return rec;
+  }
+
+  async correctParcelRecordPayment(
+    actor: AuthUser,
+    input: {
+      parcelCode: string;
+      newAmount: MoneyInput;
+      newMethod: ParcelRecordPaymentMethod;
+      reason: string;
+    }
+  ): Promise<ParcelRecordDTO> {
+    if (actor.role !== 'ADMIN') {
+      throw new Error('FORBIDDEN: Zakas to‘lovini faqat administrator tuzata oladi.');
+    }
+    const reason = input.reason.trim();
+    if (!reason) {
+      throw new Error('INVALID_INPUT: Tuzatish sababi kiritilishi shart.');
+    }
+
+    const parcelCode = this.normalizeCode(input.parcelCode);
+    const existing = await this.repo.findByCode(parcelCode);
+    if (!existing || existing.branchId !== actor.branchId) {
+      throw new Error('NOT_FOUND: Zakas topilmadi.');
+    }
+
+    const amount = assertNonNegativeAmount(input.newAmount, 'Yangi summa');
+    if (amount.gt(ZERO) && input.newMethod === 'NONE') {
+      throw new Error('INVALID_INPUT: Summa 0 dan katta bo‘lganda Naqd yoki Click tanlang.');
+    }
+    const effectiveMethod: ParcelRecordPaymentMethod = amount.eq(ZERO)
+      ? 'NONE'
+      : input.newMethod;
+
+    const stamp = Date.now();
+
+    // Reverse old payment if one existed (financial records are never deleted)
+    if (existing.paymentId && toDecimal(existing.amountReceived).gt(ZERO)) {
+      await this.paymentService.refundPayment(actor, {
+        paymentId: existing.paymentId,
+        amount: existing.amountReceived,
+        reason: `Zakas #${parcelCode} tuzatish: ${reason}`,
+        idempotencyKey: `CORR-REF-${existing.paymentId}-${stamp}`,
+      });
+    }
+
+    let newPaymentId: string | null = null;
+    if (effectiveMethod === 'CASH' || effectiveMethod === 'CLICK') {
+      const payment = await this.paymentService.recordPayment(actor, {
+        amount,
+        method: effectiveMethod,
+        category: 'PARCEL_COD',
+        idempotencyKey: `CORR-PAY-${parcelCode}-${stamp}`,
+        note: `Zakas #${parcelCode} (Tuzatildi: ${reason})`,
+      });
+      newPaymentId = payment.id;
+    }
+
+    const updated = await this.repo.updateRecord(existing.id, {
+      parcelCode,
+      amountReceived: amount,
+      paymentMethod: effectiveMethod,
+      paymentId: newPaymentId,
+      notes: `${existing.notes ? `${existing.notes} | ` : ''}Tuzatildi: ${reason}`,
+      status: 'RECORDED',
+    });
+
+    await this.auditService.log({
+      userId: actor.id,
+      branchId: actor.branchId,
+      action: 'PARCEL_RECORD_CORRECTED',
+      entityType: 'ParcelRecord',
+      entityId: updated.id,
+      details: {
+        parcelCode,
+        oldAmount: toDecimal(existing.amountReceived).toFixed(2),
+        oldMethod: existing.paymentMethod,
+        newAmount: amount.toFixed(2),
+        newMethod: effectiveMethod,
+        reason,
+      },
+    });
+
+    return updated;
+  }
+
   async getAdminReport(
     actor: AuthUser,
     date: Date = new Date()

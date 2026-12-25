@@ -32,7 +32,9 @@ interface ZakasWizardState {
     | 'WAIT_CODE'
     | 'WAIT_AMOUNT'
     | 'WAIT_METHOD'
-    | 'WAIT_NOTES';
+    | 'WAIT_NOTES'
+    | 'WAIT_SEARCH_CODE'
+    | 'WAIT_CORRECTION';
   draftId?: string;
   photoFileId?: string;
   parcelCode?: string;
@@ -80,10 +82,10 @@ export function createParcelRecordHandlers(
     });
 
     const drafts = await service.listEmployeeDrafts(user);
-    const kb = new InlineKeyboard().text(
-      '📸 Shoshilinch rejim (keyin to‘ldirish)',
-      'zk_rush_mode'
-    );
+    const kb = new InlineKeyboard()
+      .text('📸 Shoshilinch rejim (keyin to‘ldirish)', 'zk_rush_mode')
+      .row()
+      .text('🔍 Zakas ID qidirish', 'zk_search_start');
     if (drafts.length > 0) {
       kb.row().text(`⏳ Tugallanmagan zakaslar (${drafts.length} ta)`, 'zk_list_drafts');
     }
@@ -93,6 +95,34 @@ export function createParcelRecordHandlers(
         'Iltimos, zakas rasmini yuboring.\n' +
         '_(Tez usul: rasm tagiga `ZK-1024 150000 naqd` deb yozib yuboring. Bekor qilish: /cancel)_',
       { parse_mode: 'Markdown', reply_markup: kb }
+    );
+  });
+
+  composer.callbackQuery('zk_search_start', async (ctx) => {
+    zakasWizardMap.set(ctx.from.id, {
+      step: 'WAIT_SEARCH_CODE',
+      createdAt: Date.now(),
+    });
+    await ctx.answerCallbackQuery();
+    await ctx.reply('🔍 Qidirilayotgan Zakas ID raqamini kiriting (masalan: `1229810`):', {
+      parse_mode: 'Markdown',
+    });
+  });
+
+  composer.callbackQuery(/^zk_corr_start:(.+)$/, requireRole('ADMIN'), async (ctx) => {
+    const code = ctx.match[1]!;
+    zakasWizardMap.set(ctx.from.id, {
+      step: 'WAIT_CORRECTION',
+      parcelCode: code,
+      createdAt: Date.now(),
+    });
+    await ctx.answerCallbackQuery();
+    await ctx.reply(
+      `✏️ *Zakas #${code} to‘lovini tuzatish*\n\n` +
+        `Yangi summa, to‘lov turi (\`naqd\` / \`click\` / \`yoq\`) va sababni yozing:\n` +
+        `Masalan: \`150 click Adashib naqd yozilgan\`\n` +
+        `Yoki bekor qilish uchun: \`0 yoq Mijoz qaytarib berdi\``,
+      { parse_mode: 'Markdown' }
     );
   });
 
@@ -641,6 +671,87 @@ export function createParcelRecordHandlers(
 
     const user = ctx.authUser!;
     const text = ctx.message.text.trim();
+
+    if (state.step === 'WAIT_SEARCH_CODE') {
+      try {
+        const rec = await service.findByCode(user, text);
+        zakasWizardMap.delete(ctx.from.id);
+        if (!rec) {
+          await ctx.reply('❌ Bunday Zakas ID topilmadi.');
+          return;
+        }
+        const kb =
+          user.role === 'ADMIN'
+            ? new InlineKeyboard().text('✏️ To‘lovni tuzatish (Admin)', `zk_corr_start:${rec.parcelCode}`)
+            : undefined;
+        await ctx.replyWithPhoto(rec.photoFileId, {
+          caption:
+            `📦 Zakas ID: ${rec.parcelCode}\n` +
+            `👤 Xodim: ${rec.employeeName ?? 'Xodim'}\n` +
+            `💰 Summa: ${formatUzs(rec.amountReceived)} (${rec.paymentMethod})\n` +
+            `📌 Holat: ${rec.status}\n` +
+            `🕒 Sana: ${rec.createdAt.toLocaleString()}` +
+            (rec.notes ? `\n📝 Izoh: ${rec.notes}` : ''),
+          reply_markup: kb,
+        });
+      } catch (err) {
+        await ctx.reply(formatError(err));
+      }
+      return;
+    }
+
+    if (state.step === 'WAIT_CORRECTION') {
+      const parts = text.split(/\s+/);
+      const rawAmt = expandShortSum(parts[0] ?? '');
+      const methodRaw = (parts[1] ?? '').toLowerCase();
+      const reason = parts.slice(2).join(' ').trim();
+
+      if (!/^\d+(\.\d{1,2})?$/.test(rawAmt) || !reason) {
+        await ctx.reply(
+          '❌ Format: `Summa Usul Sabab`\nMasalan: `150 click Adashib naqd yozilgan`',
+          { parse_mode: 'Markdown' }
+        );
+        return;
+      }
+
+      let method: ParcelRecordPaymentMethod = 'NONE';
+      if (Number(rawAmt) > 0) {
+        method = methodRaw.includes('click') || methodRaw.includes('klik') ? 'CLICK' : 'CASH';
+      }
+
+      try {
+        const updated = await service.correctParcelRecordPayment(user, {
+          parcelCode: state.parcelCode!,
+          newAmount: rawAmt,
+          newMethod: method,
+          reason,
+        });
+        zakasWizardMap.delete(ctx.from.id);
+        let cashLine = '';
+        if (cashDeps) {
+          const expectedStr = await notifyCashBalanceUpdate({
+            api: ctx.api,
+            actor: user,
+            userService: cashDeps.userService,
+            cashService: cashDeps.cashService,
+            actionLabel: `✏️ Zakas #${updated.parcelCode} tuzatildi → ${formatUzs(updated.amountReceived)} (${updated.paymentMethod})`,
+          });
+          if (expectedStr) {
+            cashLine = `\n💵 Kassada bo‘lishi kerak: *${expectedStr}*`;
+          }
+        }
+        await ctx.reply(
+          `✅ *Zakas #${updated.parcelCode} tuzatildi!*\n` +
+            `• Yangi summa: ${formatUzs(updated.amountReceived)} (${updated.paymentMethod})\n` +
+            `• Sabab: ${reason}` +
+            cashLine,
+          { parse_mode: 'Markdown' }
+        );
+      } catch (err) {
+        await ctx.reply(formatError(err));
+      }
+      return;
+    }
 
     if (state.step === 'WAIT_PHOTO') {
       await ctx.reply('Iltimos, avval zakas **rasmini** yuboring (matn emas).', {

@@ -128,7 +128,39 @@ function makeZakasStore() {
       clickPayments.push({ paymentId: p.id, amount: input.amount });
       return p;
     },
-    async createRefund() { throw new Error('Not used'); },
+    async createRefund(input) {
+      const ref = {
+        id: `ref-${payments.length + 1}`,
+        branchId: input.branchId,
+        paymentId: input.paymentId,
+        processedById: input.processedById,
+        amount: input.amount,
+        method: input.method,
+        reason: input.reason,
+        status: 'CONFIRMED' as const,
+        idempotencyKey: input.idempotencyKey ?? null,
+        refundedAt: new Date(),
+      };
+      const p = payments.find((x) => x.id === input.paymentId)!;
+      p.status = input.newPaymentStatus;
+      if (input.method === 'CASH' && input.cashAccountId) {
+        cashTxs.push({
+          id: `ctx-${cashTxs.length + 1}`,
+          branchId: input.branchId,
+          cashAccountId: input.cashAccountId,
+          createdById: input.processedById,
+          type: 'REFUND_OUTFLOW',
+          source: 'PAYMENT_REFUND',
+          amount: input.amount,
+          status: 'CONFIRMED',
+          transferId: null,
+          idempotencyKey: null,
+          note: input.reason,
+          occurredAt: new Date(),
+        });
+      }
+      return ref;
+    },
     async listBranchPayments() { return payments; },
     async listClickTransactions() { return []; },
     async reconcileClickTransaction() { throw new Error('Not used'); },
@@ -311,5 +343,44 @@ describe('ParcelRecord (Zakaslarni rasm va ID orqali hisobga olish)', () => {
     report = await recordService.getAdminReport(admin);
     expect(report.totalCount).toBe(1);
     expect(report.draftCount).toBe(0);
+  });
+
+  it('finds zakas by code and allows ADMIN to safely correct CASH -> CLICK without deleting financial records', async () => {
+    const { cashService, recordService, clickPayments } = makeZakasStore();
+
+    await recordService.createParcelRecord(emp1, {
+      parcelCode: 'ZK-321',
+      photoFileId: 'photo-321',
+      amountReceived: '150000',
+      paymentMethod: 'CASH',
+    });
+
+    const found = await recordService.findByCode(emp1, 'zk-321');
+    expect(found?.parcelCode).toBe('ZK-321');
+
+    // Employee cannot correct
+    await expect(
+      recordService.correctParcelRecordPayment(emp1, {
+        parcelCode: 'ZK-321',
+        newAmount: '150000',
+        newMethod: 'CLICK',
+        reason: 'Xato',
+      })
+    ).rejects.toThrow(/FORBIDDEN/);
+
+    // Admin corrects CASH -> CLICK
+    const corrected = await recordService.correctParcelRecordPayment(admin, {
+      parcelCode: 'ZK-321',
+      newAmount: '150000',
+      newMethod: 'CLICK',
+      reason: 'Adashib naqd yozilgan',
+    });
+
+    expect(corrected.paymentMethod).toBe('CLICK');
+    expect(clickPayments).toHaveLength(1);
+
+    // Cash balance must be reversed back to 0.00!
+    const cashSummary = await cashService.getAccountBalanceSummary(emp1, 'acc-emp1');
+    expect(cashSummary.balance.expectedBalance.toFixed(2)).toBe('0.00');
   });
 });

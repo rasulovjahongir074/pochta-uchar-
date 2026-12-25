@@ -464,7 +464,75 @@ export function createAccountingHandlers(deps: AccountingHandlerDeps): Composer<
 
   composer.on('message:text', async (ctx, next) => {
     const step = getPendingStep(ctx.from.id);
-    if (!step || !ACCOUNTING_ACTIONS.has(step.action)) {
+
+    // 1-second quick shortcuts when no wizard step is active: "-25 taksi" or "+50 qaytim"
+    if (!step) {
+      const raw = ctx.message.text.trim();
+      const quickMatch = raw.match(/^([+-])\s*(\d+(?:\.\d{1,2})?)\s+(.+)$/);
+      if (quickMatch) {
+        const sign = quickMatch[1]!;
+        const amt = expandShortSum(quickMatch[2]!);
+        const desc = quickMatch[3]!.trim();
+        const user = ctx.authUser!;
+
+        try {
+          const own = await deps.cashService.getOrCreateEmployeeCashAccount(user);
+          if (sign === '-') {
+            const [category = 'Boshqa', ...rest] = desc.split(/\s+/).filter(Boolean);
+            const expense = await deps.expenseService.recordExpense(user, {
+              amount: amt,
+              category,
+              source: 'BRANCH_CASH',
+              paymentMethod: 'CASH',
+              cashAccountId: own.id,
+              note: rest.join(' ') || desc,
+            });
+            const expectedStr = await notifyCashBalanceUpdate({
+              api: ctx.api,
+              actor: user,
+              userService: deps.userService,
+              cashService: deps.cashService,
+              cashAccountId: own.id,
+              actionLabel: `-${formatUzs(expense.amount)} (Tez xarajat: ${desc})`,
+            });
+            await ctx.reply(
+              `⚡ *Tez xarajat saqlandi:* -${formatUzs(expense.amount)} (${desc})` +
+                (expectedStr ? `\n💵 Kassada bo‘lishi kerak: *${expectedStr}*` : ''),
+              { parse_mode: 'Markdown' }
+            );
+            return;
+          }
+
+          const tx = await deps.cashService.recordManualInflow(user, {
+            cashAccountId: own.id,
+            amount: amt,
+            note: desc,
+          });
+          const expectedStr = await notifyCashBalanceUpdate({
+            api: ctx.api,
+            actor: user,
+            userService: deps.userService,
+            cashService: deps.cashService,
+            cashAccountId: own.id,
+            actionLabel: `+${formatUzs(tx.amount)} (Tez kirim: ${desc})`,
+          });
+          await ctx.reply(
+            `⚡ *Tez kirim saqlandi:* +${formatUzs(tx.amount)} (${desc})` +
+              (expectedStr ? `\n💵 Kassada bo‘lishi kerak: *${expectedStr}*` : ''),
+            { parse_mode: 'Markdown' }
+          );
+          return;
+        } catch (err) {
+          await ctx.reply(formatErrorForUser(err));
+          return;
+        }
+      }
+
+      await next();
+      return;
+    }
+
+    if (!ACCOUNTING_ACTIONS.has(step.action)) {
       await next();
       return;
     }
