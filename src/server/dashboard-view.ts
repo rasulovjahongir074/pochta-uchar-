@@ -227,6 +227,15 @@ export function renderDashboardPage(branchName: string): string {
           <div class="stat"><div class="label">⚖️ Kamomad / Ortiqcha</div><div class="val">\${fmt(r.closings.shortageTotal)} / \${fmt(r.closings.surplusTotal)}</div></div>
         </div>
         <div class="card">
+          <h2>📈 Oxirgi 14 kunlik grafik (Naqd / Click / Xarajat)</h2>
+          <div style="display:flex;gap:14px;font-size:12px;margin-bottom:10px;color:#94a3b8">
+            <span><span style="display:inline-block;width:10px;height:10px;background:#22c55e;border-radius:2px"></span> Naqd</span>
+            <span><span style="display:inline-block;width:10px;height:10px;background:#3b82f6;border-radius:2px"></span> Click</span>
+            <span><span style="display:inline-block;width:10px;height:10px;background:#ef4444;border-radius:2px"></span> Xarajat</span>
+          </div>
+          <div id="chartBox" style="display:flex;align-items:flex-end;gap:8px;height:160px;padding-top:10px;overflow-x:auto"></div>
+        </div>
+        <div class="card">
           <h2>💵 Kassalar holati</h2>
           <table>
             <tr><th>Kassa nomi</th><th>Turi</th><th>Kutilayotgan qoldiq</th></tr>
@@ -240,6 +249,25 @@ export function renderDashboardPage(branchName: string): string {
             \${r.employeeBreakdown.map(e => \`<tr><td>\${e.employeeName}</td><td>\${fmt(e.cashCollected)}</td><td>\${fmt(e.clickCollected)}</td><td>\${fmt(e.expenseTotal)}</td><td>\${fmt(e.personalDebtTotal)}</td><td><b>\${fmt(e.cashBalance)}</b></td></tr>\`).join('')}
           </table>
         </div>\`;
+
+      // Render 14-day chart
+      const chartData = d.dailyChart || [];
+      const maxVal = Math.max(1, ...chartData.flatMap(x => [x.cash, x.click, x.expenses]));
+      document.getElementById('chartBox').innerHTML = chartData.map(x => {
+        const hCash = Math.round((x.cash / maxVal) * 120);
+        const hClick = Math.round((x.click / maxVal) * 120);
+        const hExp = Math.round((x.expenses / maxVal) * 120);
+        const label = x.date.slice(5);
+        return \`
+          <div style="flex:1;min-width:38px;display:flex;flex-direction:column;align-items:center;gap:4px" title="\${x.date}: Naqd \${fmt(x.cash)} | Click \${fmt(x.click)} | Xarajat \${fmt(x.expenses)}">
+            <div style="display:flex;align-items:flex-end;gap:2px;height:125px">
+              <div style="width:9px;height:\${hCash}px;background:#22c55e;border-radius:3px 3px 0 0"></div>
+              <div style="width:9px;height:\${hClick}px;background:#3b82f6;border-radius:3px 3px 0 0"></div>
+              <div style="width:9px;height:\${hExp}px;background:#ef4444;border-radius:3px 3px 0 0"></div>
+            </div>
+            <div style="font-size:10px;color:#94a3b8">\${label}</div>
+          </div>\`;
+      }).join('');
 
       // 2. Zakaslar
       const z = d.zakasReport;

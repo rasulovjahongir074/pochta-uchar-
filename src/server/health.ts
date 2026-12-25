@@ -200,26 +200,76 @@ export function createAppServer(deps: AppServerDeps): Server {
               : new Date(targetDate.getTime() - 30 * 24 * 60 * 60 * 1000);
           const expenseTo = period === 'DAILY' ? dayEnd : targetDate;
 
-          const [report, zakasReport, expenses, closings, employees, clickTxs, debts] =
-            await Promise.all([
-              deps.reportService.generateReport(adminActor, period, targetDate),
-              deps.parcelRecordService.getAdminReport(adminActor, targetDate),
-              deps.expenseRepo.listBranchExpenses(adminActor.branchId, {
-                from: expenseFrom,
-                to: expenseTo,
-              }),
-              deps.dailyClosingRepo.listByBranchAndDate(adminActor.branchId, dayStart),
-              deps.userService.listBranchUsers(adminActor),
-              deps.paymentRepo
-                ? deps.paymentRepo.listClickTransactions(adminActor.branchId, {
-                    from: dayStart,
-                    to: dayEnd,
-                  })
-                : Promise.resolve([]),
-              deps.debtRepo
-                ? deps.debtRepo.listByBranch(adminActor.branchId, false)
-                : Promise.resolve([]),
-            ]);
+          const chartDays = 14;
+          const chartFrom = new Date(dayStart.getTime() - (chartDays - 1) * 24 * 60 * 60 * 1000);
+
+          const [
+            report,
+            zakasReport,
+            expenses,
+            closings,
+            employees,
+            clickTxs,
+            debts,
+            chartPayments,
+            chartExpenses,
+            chartParcels,
+          ] = await Promise.all([
+            deps.reportService.generateReport(adminActor, period, targetDate),
+            deps.parcelRecordService.getAdminReport(adminActor, targetDate),
+            deps.expenseRepo.listBranchExpenses(adminActor.branchId, {
+              from: expenseFrom,
+              to: expenseTo,
+            }),
+            deps.dailyClosingRepo.listByBranchAndDate(adminActor.branchId, dayStart),
+            deps.userService.listBranchUsers(adminActor),
+            deps.paymentRepo
+              ? deps.paymentRepo.listClickTransactions(adminActor.branchId, {
+                  from: dayStart,
+                  to: dayEnd,
+                })
+              : Promise.resolve([]),
+            deps.debtRepo
+              ? deps.debtRepo.listByBranch(adminActor.branchId, false)
+              : Promise.resolve([]),
+            deps.paymentRepo
+              ? deps.paymentRepo.listBranchPayments(adminActor.branchId, {
+                  from: chartFrom,
+                  to: dayEnd,
+                })
+              : Promise.resolve([]),
+            deps.expenseRepo.listBranchExpenses(adminActor.branchId, {
+              from: chartFrom,
+              to: dayEnd,
+            }),
+            deps.parcelRecordService.getAdminReport(adminActor, targetDate).catch(() => null),
+          ]);
+
+          const chartMap = new Map<
+            string,
+            { date: string; cash: number; click: number; expenses: number }
+          >();
+          for (let i = 0; i < chartDays; i++) {
+            const d = new Date(chartFrom.getTime() + i * 24 * 60 * 60 * 1000);
+            const key = d.toISOString().slice(0, 10);
+            chartMap.set(key, { date: key, cash: 0, click: 0, expenses: 0 });
+          }
+          for (const p of chartPayments) {
+            if (p.status === 'CANCELLED') continue;
+            const key = p.paidAt.toISOString().slice(0, 10);
+            const entry = chartMap.get(key);
+            if (!entry) continue;
+            if (p.method === 'CASH') entry.cash += Number(p.amount);
+            else if (p.method === 'CLICK') entry.click += Number(p.amount);
+          }
+          for (const ex of chartExpenses) {
+            const key = ex.expenseDate.toISOString().slice(0, 10);
+            const entry = chartMap.get(key);
+            if (!entry) continue;
+            entry.expenses += Number(ex.amount);
+          }
+          const dailyChart = Array.from(chartMap.values());
+          void chartParcels;
 
           sendJson(res, 200, {
             report,
@@ -229,6 +279,7 @@ export function createAppServer(deps: AppServerDeps): Server {
             employees,
             clickTxs,
             debts,
+            dailyChart,
           });
           return;
         }
