@@ -67,6 +67,7 @@ export interface ExpenseRepository {
     branchId: string,
     range?: { from?: Date; to?: Date }
   ): Promise<ExpenseDTO[]>;
+  attachReceipt?(expenseId: string, fileId: string): Promise<void>;
 }
 
 export class ExpenseService {
@@ -188,5 +189,22 @@ export class ExpenseService {
     const targetId = actor.role === 'ADMIN' ? employeeId : actor.id;
     const debts = await this.repo.listPersonalDebts(actor.branchId, targetId);
     return debts.reduce<Money>((sum, item) => sum.plus(item.amount), ZERO);
+  }
+
+  async attachReceipt(actor: AuthUser, expenseId: string, fileId: string): Promise<void> {
+    const expense = await this.repo.findById(expenseId);
+    if (!expense || expense.branchId !== actor.branchId) {
+      throw new Error('NOT_FOUND: Xarajat topilmadi.');
+    }
+    if (this.repo.attachReceipt) {
+      await this.repo.attachReceipt(expenseId, fileId);
+    }
+  }
+
+  async listTodayExpenses(actor: AuthUser, from: Date, to: Date): Promise<ExpenseDTO[]> {
+    const all = await this.repo.listBranchExpenses(actor.branchId, { from, to });
+    return actor.role === 'ADMIN'
+      ? all
+      : all.filter((e) => e.responsibleId === actor.id);
   }
 }

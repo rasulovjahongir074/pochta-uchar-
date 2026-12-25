@@ -183,4 +183,10 @@ export class PrismaExpenseRepository implements ExpenseRepository {
       orderBy: { expenseDate: 'desc' },
     });
   }
+
+  async attachReceipt(expenseId: string, fileId: string): Promise<void> {
+    await this.prisma.expenseAttachment.create({
+      data: { expenseId, fileId },
+    });
+  }
 }

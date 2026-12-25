@@ -298,7 +298,7 @@ export function renderDashboardPage(branchName: string): string {
         <div class="card">
           <h2>🧾 Xarajatlar va Shaxsiy qarzdorlik</h2>
           <table>
-            <tr><th>Sana</th><th>Turi</th><th>Manba</th><th>Summa</th><th>Holat</th><th>Amal</th></tr>
+            <tr><th>Sana</th><th>Turi</th><th>Manba</th><th>Summa</th><th>Holat</th><th>Chek rasmi</th><th>Amal</th></tr>
             \${d.expenses.map(ex => \`
               <tr>
                 <td>\${ex.expenseDate.slice(0,10)}</td>
@@ -306,8 +306,8 @@ export function renderDashboardPage(branchName: string): string {
                 <td>\${ex.source}</td>
                 <td><b>\${fmt(ex.amount)}</b></td>
                 <td><span class="badge \${ex.approvalStatus==='APPROVED'||ex.approvalStatus==='REIMBURSED'?'b-green':'b-yellow'}">\${ex.approvalStatus}</span></td>
+                <td>\${ex.attachments && ex.attachments.length > 0 ? \`<button class="btn" onclick="openPhoto('\${ex.attachments[0].fileId}')">🖼 Chek</button>\` : '—'}</td>
                 <td>
-                  \${ex.attachments && ex.attachments.length > 0 ? \`<button class="btn" onclick="openPhoto('\${ex.attachments[0].fileId}')">🖼 Chek</button>\` : ''}
                   \${ex.approvalStatus==='PENDING' ? \`<button class="btn btn-green" onclick="apiPost('/api/admin/expenses/\${ex.id}/approve')">Tasdiqlash</button>\` : ''}
                   \${ex.isPersonalDebt ? \`<button class="btn btn-primary" onclick="apiPost('/api/admin/expenses/\${ex.id}/reimburse')">Qoplash</button>\` : ''}
                 </td>

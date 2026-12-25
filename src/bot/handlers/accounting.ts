@@ -196,7 +196,9 @@ export function createAccountingHandlers(deps: AccountingHandlerDeps): Composer<
       .row()
       .text('🏢 Filial kassasidan (Naqd)', 'exp:EXPENSE_BRANCH_CASH')
       .row()
-      .text('👤 Shaxsiy mablag‘imdan', 'exp:EXPENSE_PERSONAL');
+      .text('👤 Shaxsiy mablag‘imdan', 'exp:EXPENSE_PERSONAL')
+      .row()
+      .text('🖼 Bugungi xarajat cheklari', 'exp:photos_today');
 
     await ctx.reply(
       `🧾 *Xarajat kiritish*\n\n` +
@@ -205,6 +207,36 @@ export function createAccountingHandlers(deps: AccountingHandlerDeps): Composer<
         `Xarajat qaysi manbadan qilindi?`,
       { parse_mode: 'Markdown', reply_markup: kb }
     );
+  });
+
+  composer.callbackQuery('exp:photos_today', async (ctx) => {
+    await ctx.answerCallbackQuery();
+    const range = getDayRange(new Date());
+    const list = await deps.expenseService.listTodayExpenses(
+      ctx.authUser!,
+      range.from,
+      range.to
+    );
+    const withPhotos = list.filter((e) => e.attachments && e.attachments.length > 0);
+    if (withPhotos.length === 0) {
+      await ctx.reply('Bugungi xarajatlarga hali chek rasmi yuklanmagan.');
+      return;
+    }
+    for (const ex of withPhotos.slice(0, 10)) {
+      const fileId = ex.attachments![0]!.fileId;
+      await ctx.replyWithPhoto(fileId, {
+        caption: `🧾 ${ex.category}: ${formatUzs(ex.amount)}${ex.note ? `\n📝 ${ex.note}` : ''}`,
+      });
+    }
+  });
+
+  composer.callbackQuery(/^exp_photo:(.+)$/, async (ctx) => {
+    const expenseId = ctx.match[1]!;
+    setPendingStep(ctx.from.id, { action: 'EXPENSE_RECEIPT_UPLOAD', expenseId });
+    await ctx.answerCallbackQuery();
+    await ctx.reply('📸 Xarajat cheki rasmini yuboring:\n_(Bekor qilish: /cancel)_', {
+      parse_mode: 'Markdown',
+    });
   });
 
   composer.callbackQuery('exp:QUICK_DELIVERY_25000', async (ctx) => {
@@ -365,6 +397,25 @@ export function createAccountingHandlers(deps: AccountingHandlerDeps): Composer<
         );
         clearPendingStep(ctx.from.id);
         await ctx.reply('✅ Click to‘lov cheki rasmi saqlandi!');
+      } catch (err) {
+        await ctx.reply(formatErrorForUser(err));
+      }
+      return;
+    }
+
+    if (step.action === 'EXPENSE_RECEIPT_UPLOAD' && step.expenseId) {
+      if (!bestPhoto) {
+        await ctx.reply('Rasmni o‘qib bo‘lmadi. Qayta yuboring.');
+        return;
+      }
+      try {
+        await deps.expenseService.attachReceipt(
+          ctx.authUser!,
+          step.expenseId,
+          bestPhoto.file_id
+        );
+        clearPendingStep(ctx.from.id);
+        await ctx.reply('✅ Xarajat cheki rasmi saqlandi!');
       } catch (err) {
         await ctx.reply(formatErrorForUser(err));
       }
@@ -662,7 +713,13 @@ export function createAccountingHandlers(deps: AccountingHandlerDeps): Composer<
             await ctx.reply(
               `⚡ *Tez xarajat saqlandi:* -${formatUzs(expense.amount)} (${desc})` +
                 (expectedStr ? `\n💵 Kassada bo‘lishi kerak: *${expectedStr}*` : ''),
-              { parse_mode: 'Markdown' }
+              {
+                parse_mode: 'Markdown',
+                reply_markup: new InlineKeyboard().text(
+                  '📸 Chek rasmini yuklash',
+                  `exp_photo:${expense.id}`
+                ),
+              }
             );
             return;
           }
@@ -837,7 +894,13 @@ export function createAccountingHandlers(deps: AccountingHandlerDeps): Composer<
             : '';
         await ctx.reply(
           `✅ Xarajat qayd etildi!\n• Summa: ${formatUzs(expense.amount)}\n• Turi: ${expense.category}\n• Manba: ${expense.isPersonalDebt ? 'Shaxsiy mablag‘ (qarzdorlik)' : 'Filial kassasi'}` +
-            (expectedStr ? `\n• 💵 Kassada bo‘lishi kerak: ${expectedStr}` : '')
+            (expectedStr ? `\n• 💵 Kassada bo‘lishi kerak: ${expectedStr}` : ''),
+          {
+            reply_markup: new InlineKeyboard().text(
+              '📸 Chek rasmini yuklash',
+              `exp_photo:${expense.id}`
+            ),
+          }
         );
         return;
       }
