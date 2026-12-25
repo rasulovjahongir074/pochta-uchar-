@@ -157,9 +157,17 @@ export function createParcelCustomerHandlers(
   });
 
   // Step input handler
+  const PARCEL_CUSTOMER_ACTIONS = new Set([
+    'CUSTOMER_SEARCH_PHONE',
+    'CUSTOMER_CREATE',
+    'CUSTOMER_QR_SCAN',
+    'PARCEL_SEARCH_TRACKING',
+    'PARCEL_CREATE',
+  ]);
+
   composer.on('message:text', async (ctx, next) => {
     const step = getPendingStep(ctx.from.id);
-    if (!step) {
+    if (!step || !PARCEL_CUSTOMER_ACTIONS.has(step.action)) {
       await next();
       return;
     }

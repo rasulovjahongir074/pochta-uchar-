@@ -446,9 +446,25 @@ export function createAccountingHandlers(deps: AccountingHandlerDeps): Composer<
   });
 
   // Handle text input for active step
+  const ACCOUNTING_ACTIONS = new Set<PendingActionType>([
+    'PAYMENT_CASH_COD',
+    'PAYMENT_CASH_DELIVERY',
+    'PAYMENT_CASH_SERVICE',
+    'PAYMENT_CLICK_COD',
+    'PAYMENT_CLICK_DELIVERY',
+    'PAYMENT_CLICK_SERVICE',
+    'EXPENSE_BRANCH_CASH',
+    'EXPENSE_PERSONAL',
+    'TRANSFER_TO_MAIN',
+    'DAILY_CLOSING_SUBMIT',
+    'CASH_OPENING_BALANCE',
+    'CASH_MANUAL_INFLOW',
+    'CLICK_RECONCILE',
+  ]);
+
   composer.on('message:text', async (ctx, next) => {
     const step = getPendingStep(ctx.from.id);
-    if (!step) {
+    if (!step || !ACCOUNTING_ACTIONS.has(step.action)) {
       await next();
       return;
     }

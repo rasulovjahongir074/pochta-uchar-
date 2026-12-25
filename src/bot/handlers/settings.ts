@@ -146,12 +146,21 @@ export function createSettingsHandlers(deps: SettingsHandlerDeps): Composer<BotC
 
     // 1. Check if message was forwarded from a user
     const fwd = ctx.message.forward_origin;
-    if (fwd && fwd.type === 'user') {
-      idStr = String(fwd.sender_user.id);
-      fullName = [fwd.sender_user.first_name, fwd.sender_user.last_name]
-        .filter(Boolean)
-        .join(' ')
-        .trim();
+    if (fwd) {
+      if (fwd.type === 'user') {
+        idStr = String(fwd.sender_user.id);
+        fullName = [fwd.sender_user.first_name, fwd.sender_user.last_name]
+          .filter(Boolean)
+          .join(' ')
+          .trim();
+      } else if (fwd.type === 'hidden_user') {
+        await ctx.reply(
+          `⚠️ *${fwd.sender_user_name}* Telegram'da maxfiylik sozlamasini yoqqan (forward orqali ID ko‘rinmaydi).\n\n` +
+            `Iltimos, u @harajatttt_bot ga **/start** yuborsin — bot unga o‘z ID raqamini ko‘rsatadi. Shu raqamni bu yerga yozing (masalan: \`8000183783 ${fwd.sender_user_name}\`).`,
+          { parse_mode: 'Markdown' }
+        );
+        return;
+      }
     } else if (ctx.message.text) {
       // 2. Parse text: accept both "123456789 Sardor" and "Sardor 123456789"
       const tokens = ctx.message.text.trim().split(/\s+/);
