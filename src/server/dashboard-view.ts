@@ -319,8 +319,8 @@ export function renderDashboardPage(branchName: string): string {
                 <td><span class="badge \${c.status==='APPROVED'?'b-green':c.status==='REJECTED'?'b-red':'b-yellow'}">\${c.status}</span></td>
                 <td>
                   \${c.status==='SUBMITTED' ? \`
-                    <button class="btn btn-green" onclick="apiPost('/api/admin/closings/\${c.id}/review',{decision:'APPROVED'})">✅</button>
-                    <button class="btn btn-red" onclick="apiPost('/api/admin/closings/\${c.id}/review',{decision:'REJECTED'})">❌</button>
+                    <button class="btn btn-green" onclick="apiPost('/api/admin/closings/\${c.id}/review',{decision:'APPROVED'})">✅ Qabul qildim</button>
+                    <button class="btn btn-red" onclick="apiPost('/api/admin/closings/\${c.id}/review',{decision:'REJECTED'})">❌ Rad etish</button>
                   \` : ''}
                 </td>
               </tr>\`).join('')}

@@ -556,19 +556,44 @@ export function createAccountingHandlers(deps: AccountingHandlerDeps): Composer<
   composer.callbackQuery(/^close_rev:(APPROVED|REJECTED):(.+)$/, requireRole('ADMIN'), async (ctx) => {
     const decision = ctx.match[1] as 'APPROVED' | 'REJECTED';
     const closingId = ctx.match[2]!;
+    const adminUser = ctx.authUser!;
     try {
       const updated = await deps.dailyClosingService.reviewClosing(
-        ctx.authUser!,
+        adminUser,
         closingId,
         decision
       );
       await ctx.answerCallbackQuery({
-        text: decision === 'APPROVED' ? 'Tasdiqlandi!' : 'Rad etildi!',
+        text: decision === 'APPROVED' ? 'Qabul qilindi!' : 'Rad etildi!',
       });
-      await ctx.reply(
-        `✅ Kunlik yopilish (${updated.id}) holati: *${decision === 'APPROVED' ? 'TASDIQLANDI' : 'RAD ETILDI'}*`,
-        { parse_mode: 'Markdown' }
-      );
+
+      const statusText =
+        decision === 'APPROVED'
+          ? `✅ *QABUL QILINDI* (${adminUser.fullName})\n• Amaldagi summa: ${formatUzs(updated.actualBalance)}`
+          : `❌ *RAD ETILDI / QAYTA TEKSHIRISH* (${adminUser.fullName})`;
+
+      await ctx.reply(statusText, { parse_mode: 'Markdown' });
+
+      // Notify the employee who submitted the closing
+      try {
+        const users = await deps.userService.listBranchUsers(adminUser);
+        const emp = users.find((u) => u.id === updated.employeeId);
+        if (emp && emp.telegramId !== adminUser.telegramId) {
+          await ctx.api.sendMessage(
+            emp.telegramId.toString(),
+            decision === 'APPROVED'
+              ? `✅ *Kunlik kassa hisobotingiz QABUL QILINDI!*\n` +
+                  `👑 Tasdiqladi: *${adminUser.fullName}*\n` +
+                  `💵 Summa: ${formatUzs(updated.actualBalance)}`
+              : `❌ *Kunlik kassa hisobotingiz rad etildi!*\n` +
+                  `👑 Administrator: *${adminUser.fullName}*\n` +
+                  `Iltimos, kassani qayta tekshiring.`,
+            { parse_mode: 'Markdown' }
+          );
+        }
+      } catch {
+        // Non-fatal if employee notification fails
+      }
     } catch (err) {
       await ctx.answerCallbackQuery({ text: 'Xatolik', show_alert: true });
       await ctx.reply(formatErrorForUser(err));
@@ -949,7 +974,7 @@ export function createAccountingHandlers(deps: AccountingHandlerDeps): Composer<
             role: 'ADMIN',
           });
           const reviewKb = new InlineKeyboard()
-            .text('✅ Tasdiqlash', `close_rev:APPROVED:${closing.id}`)
+            .text('✅ Qabul qildim', `close_rev:APPROVED:${closing.id}`)
             .text('❌ Rad etish', `close_rev:REJECTED:${closing.id}`);
 
           for (const admin of branchUsers) {
