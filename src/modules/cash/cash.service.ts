@@ -89,20 +89,30 @@ export interface CashRepository {
 }
 
 export class CashService {
+  private readonly employeeAccountCache = new Map<string, CashAccountDTO>();
+
   constructor(private readonly repo: CashRepository) {}
 
   async getOrCreateEmployeeCashAccount(user: AuthUser): Promise<CashAccountDTO> {
+    const cached = this.employeeAccountCache.get(user.id);
+    if (cached) {
+      return cached;
+    }
+
     const existing = await this.repo.findAccountByOwnerId(user.id);
     if (existing) {
+      this.employeeAccountCache.set(user.id, existing);
       return existing;
     }
 
-    return this.repo.createAccount({
+    const created = await this.repo.createAccount({
       branchId: user.branchId,
       ownerId: user.id,
       name: `${user.fullName} kassasi`,
       type: 'EMPLOYEE_CASH',
     });
+    this.employeeAccountCache.set(user.id, created);
+    return created;
   }
 
   async getBranchMainCashAccount(branchId: string): Promise<CashAccountDTO> {

@@ -2,6 +2,7 @@ import { Composer, InlineKeyboard } from 'grammy';
 import { BotContext } from '../../types/bot';
 import { MENU_LABELS } from '../keyboards/main-menu';
 import { requireRole } from '../middlewares/rbac';
+import { invalidateAuthCache } from '../middlewares/auth';
 import { UserService } from '../../modules/users/user.service';
 import { CashService } from '../../modules/cash/cash.service';
 import {
@@ -98,6 +99,7 @@ export function createSettingsHandlers(deps: SettingsHandlerDeps): Composer<BotC
     const role = ctx.match[2] as 'ADMIN' | 'EMPLOYEE';
     try {
       const updated = await deps.userService.changeRole(ctx.authUser!, targetId, role);
+      invalidateAuthCache(updated.telegramId);
       await ctx.answerCallbackQuery({ text: `Rol yangilandi: ${role}` });
       await ctx.reply(
         `✅ *${updated.fullName}* roli o‘zgartirildi: ${role === 'ADMIN' ? '👑 Admin (Boshliq)' : '👤 Xodim'}.`,
@@ -119,6 +121,7 @@ export function createSettingsHandlers(deps: SettingsHandlerDeps): Composer<BotC
         targetId,
         active
       );
+      invalidateAuthCache(updated.telegramId);
       await ctx.answerCallbackQuery({
         text: `${updated.fullName}: ${active ? 'Faollashtirildi' : 'O‘chirildi'}`,
       });

@@ -41,22 +41,29 @@ export async function notifyCashBalanceUpdate(params: {
 
     const bossMessage = summaryLines.join('\n');
 
-    const branchUsers = await userService.listBranchUsers({
-      ...actor,
-      role: 'ADMIN',
-    });
+    // Send notifications to admins in background so the employee gets an instant reply
+    void (async () => {
+      try {
+        const branchUsers = await userService.listBranchUsers({
+          ...actor,
+          role: 'ADMIN',
+        });
 
-    for (const u of branchUsers) {
-      if (u.role === 'ADMIN' && u.isActive && u.telegramId !== actor.telegramId) {
-        try {
-          await api.sendMessage(u.telegramId.toString(), bossMessage, {
-            parse_mode: 'Markdown',
-          });
-        } catch {
-          // Ignore if admin hasn't started the bot or blocked it
-        }
+        await Promise.allSettled(
+          branchUsers
+            .filter(
+              (u) => u.role === 'ADMIN' && u.isActive && u.telegramId !== actor.telegramId
+            )
+            .map((u) =>
+              api.sendMessage(u.telegramId.toString(), bossMessage, {
+                parse_mode: 'Markdown',
+              })
+            )
+        );
+      } catch {
+        // Non-fatal background notification error
       }
-    }
+    })();
 
     return formatUzs(balance.expectedBalance);
   } catch (err) {
