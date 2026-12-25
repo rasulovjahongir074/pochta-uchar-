@@ -968,6 +968,8 @@ export function createAccountingHandlers(deps: AccountingHandlerDeps): Composer<
         );
 
         // Notify active branch admins automatically (except self)
+        const notifiedNames: string[] = [];
+        const failedNames: string[] = [];
         try {
           const branchUsers = await deps.userService.listBranchUsers({
             ...user,
@@ -977,16 +979,29 @@ export function createAccountingHandlers(deps: AccountingHandlerDeps): Composer<
             .text('✅ Qabul qildim', `close_rev:APPROVED:${closing.id}`)
             .text('❌ Rad etish', `close_rev:REJECTED:${closing.id}`);
 
+          const plainBossText = bossReportText.replace(/\*/g, '');
           for (const admin of branchUsers) {
             if (admin.role === 'ADMIN' && admin.isActive && admin.telegramId !== user.telegramId) {
-              await ctx.api.sendMessage(admin.telegramId.toString(), bossReportText, {
-                parse_mode: 'Markdown',
-                reply_markup: reviewKb,
-              });
+              try {
+                await ctx.api.sendMessage(admin.telegramId.toString(), plainBossText, {
+                  reply_markup: reviewKb,
+                });
+                notifiedNames.push(admin.fullName);
+              } catch {
+                failedNames.push(admin.fullName);
+              }
             }
           }
         } catch {
-          // Non-fatal if admin notification fails
+          // Non-fatal if admin list fails
+        }
+
+        if (notifiedNames.length > 0) {
+          await ctx.reply(`📤 Tasdiqlash uchun yuborildi: ${notifiedNames.join(', ')}`);
+        } else if (failedNames.length > 0) {
+          await ctx.reply(
+            `⚠️ ${failedNames.join(', ')} ga yuborib bo‘lmadi — u @harajatttt_bot ga /start bosishi kerak.`
+          );
         }
         return;
       }
