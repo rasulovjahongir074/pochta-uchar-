@@ -68,6 +68,9 @@ export function createBot(options: CreateBotOptions): Bot<BotContext> {
       clearPendingStep(ctx.from.id);
       clearZakasWizard(ctx.from.id);
     }
+    if (ctx.message && ctx.chat) {
+      void ctx.replyWithChatAction('typing').catch(() => {});
+    }
     await next();
   });
 

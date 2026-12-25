@@ -71,10 +71,10 @@ export function createReportHandlers(reportService: ReportService): Composer<Bot
   });
 
   composer.callbackQuery(/^rep:(DAILY|WEEKLY|MONTHLY)$/, async (ctx) => {
+    await ctx.answerCallbackQuery();
     const user = ctx.authUser!;
     const period = ctx.match[1] as 'DAILY' | 'WEEKLY' | 'MONTHLY';
     const report = await reportService.generateReport(user, period);
-    await ctx.answerCallbackQuery();
     await ctx.reply(formatReportText(report), {
       parse_mode: 'Markdown',
       reply_markup: buildMenu(user.role === 'ADMIN'),
@@ -82,13 +82,13 @@ export function createReportHandlers(reportService: ReportService): Composer<Bot
   });
 
   composer.callbackQuery(/^rep_csv:(DAILY|WEEKLY|MONTHLY)$/, async (ctx) => {
+    await ctx.answerCallbackQuery({ text: 'CSV tayyorlanmoqda...' });
     const user = ctx.authUser!;
     const period = ctx.match[1] as 'DAILY' | 'WEEKLY' | 'MONTHLY';
     const report = await reportService.generateReport(user, period);
     const csv = reportService.exportReportToCsv(report);
     const buffer = Buffer.from(csv, 'utf8');
 
-    await ctx.answerCallbackQuery({ text: 'CSV tayyorlanmoqda...' });
     await ctx.replyWithDocument(
       new InputFile(buffer, `uchar-express-${period.toLowerCase()}.csv`),
       { caption: `📊 ${report.periodLabel} (CSV)` }

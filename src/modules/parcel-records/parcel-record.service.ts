@@ -195,19 +195,21 @@ export class ParcelRecordService {
       notes: input.notes?.trim() || null,
     });
 
-    await this.auditService.log({
-      userId: actor.id,
-      branchId: actor.branchId,
-      action: 'PARCEL_RECORD_CREATED',
-      entityType: 'ParcelRecord',
-      entityId: record.id,
-      details: {
-        parcelCode,
-        amountReceived: amount.toFixed(2),
-        paymentMethod: effectiveMethod,
-        paymentId,
-      },
-    });
+    void this.auditService
+      .log({
+        userId: actor.id,
+        branchId: actor.branchId,
+        action: 'PARCEL_RECORD_CREATED',
+        entityType: 'ParcelRecord',
+        entityId: record.id,
+        details: {
+          parcelCode,
+          amountReceived: amount.toFixed(2),
+          paymentMethod: effectiveMethod,
+          paymentId,
+        },
+      })
+      .catch(() => {});
 
     return record;
   }
