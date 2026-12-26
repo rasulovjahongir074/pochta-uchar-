@@ -41,6 +41,7 @@ interface ZakasWizardState {
   ocrAmount?: string;
   ocrRawAmount?: string;
   ocrHasDelivery?: boolean;
+  autoDeliveryExpenseAmount?: string;
   amountReceived?: string;
   paymentMethod?: ParcelRecordPaymentMethod;
   createdAt: number;
@@ -480,14 +481,17 @@ export function createParcelRecordHandlers(
 
       const kb = new InlineKeyboard();
       if (state.ocrAmount) {
+        if (state.ocrHasDelivery && state.ocrRawAmount && Number(state.ocrRawAmount) >= 25000) {
+          kb.text(
+            `🚚 ${formatUzs(state.ocrRawAmount)} (25 000 xarajatga → sof ${formatUzs(state.ocrAmount)})`,
+            `zk_amt_deliv:${state.ocrRawAmount}:25000`
+          ).row();
+        }
         const label =
           state.ocrHasDelivery && state.ocrRawAmount && Number(state.ocrRawAmount) >= 25000
-            ? `🤖 ${formatUzs(state.ocrAmount)} (-25 000 ayirildi)`
+            ? `🤖 ${formatUzs(state.ocrAmount)} (xarajatsiz)`
             : `🤖 ${formatUzs(state.ocrAmount)}`;
         kb.text(label, `zk_amt:${state.ocrAmount}`).row();
-        if (state.ocrHasDelivery && state.ocrRawAmount && state.ocrRawAmount !== state.ocrAmount) {
-          kb.text(`💵 ${formatUzs(state.ocrRawAmount)} (ayirmasdan)`, `zk_amt:${state.ocrRawAmount}`).row();
-        }
       }
       kb.text('⏭ To‘lovsiz (0)', 'zk_amt:0')
         .text('15 000', 'zk_amt:15000')
@@ -505,6 +509,27 @@ export function createParcelRecordHandlers(
     }
   });
 
+  composer.callbackQuery(/^zk_amt_deliv:(\d+(?:\.\d{1,2})?):(\d+(?:\.\d{1,2})?)$/, async (ctx) => {
+    const state = getWizard(ctx.from.id);
+    if (!state || state.step !== 'WAIT_AMOUNT') {
+      await ctx.answerCallbackQuery({ text: 'Jarayon eskirgan.' });
+      return;
+    }
+    state.amountReceived = ctx.match[1]!;
+    state.autoDeliveryExpenseAmount = ctx.match[2]!;
+    state.step = 'WAIT_METHOD';
+    await ctx.answerCallbackQuery();
+
+    const kb = new InlineKeyboard()
+      .text('💵 Naqd', 'zk_pay:CASH')
+      .text('💳 Click', 'zk_pay:CLICK');
+
+    await ctx.reply(
+      `Summa: *${formatUzs(state.amountReceived)}* (saqlanganda *${formatUzs(state.autoDeliveryExpenseAmount)}* xarajatga rasm bilan yoziladi)\n\n*4/5.* To‘lov turini tanlang:`,
+      { parse_mode: 'Markdown', reply_markup: kb }
+    );
+  });
+
   composer.callbackQuery(/^zk_amt:(\d+(?:\.\d{1,2})?)$/, async (ctx) => {
     const state = getWizard(ctx.from.id);
     if (!state || state.step !== 'WAIT_AMOUNT') {
@@ -513,6 +538,7 @@ export function createParcelRecordHandlers(
     }
     const amt = ctx.match[1]!;
     state.amountReceived = amt;
+    state.autoDeliveryExpenseAmount = undefined;
     await ctx.answerCallbackQuery();
 
     if (Number(amt) === 0) {
@@ -588,16 +614,33 @@ export function createParcelRecordHandlers(
             amountReceived: state.amountReceived!,
             paymentMethod: state.paymentMethod!,
           });
+      const autoDelivExp = state.autoDeliveryExpenseAmount;
+      const photoForExp = state.photoFileId;
       zakasWizardMap.delete(ctx.from.id);
 
+      let expLine = '';
+      if (autoDelivExp && Number(autoDelivExp) > 0 && cashDeps) {
+        const own = await cashDeps.cashService.getOrCreateEmployeeCashAccount(user);
+        await cashDeps.expenseService.recordExpense(user, {
+          amount: autoDelivExp,
+          category: 'Yetkazib berish',
+          source: 'BRANCH_CASH',
+          paymentMethod: 'CASH',
+          cashAccountId: own.id,
+          note: `Zakas #${record.parcelCode} yetkazib berish`,
+          receiptFileId: photoForExp,
+        });
+        expLine = `\n• 🧾 Xarajatga yozildi: -${formatUzs(autoDelivExp)} (Yetkazib berish, rasm bilan)`;
+      }
+
       let cashLine = '';
-      if (record.paymentMethod === 'CASH' && cashDeps) {
+      if ((record.paymentMethod === 'CASH' || Boolean(expLine)) && cashDeps) {
         const expectedStr = await notifyCashBalanceUpdate({
           api: ctx.api,
           actor: user,
           userService: cashDeps.userService,
           cashService: cashDeps.cashService,
-          actionLabel: `+${formatUzs(record.amountReceived)} (Zakas #${record.parcelCode})`,
+          actionLabel: `+${formatUzs(record.amountReceived)} (Zakas #${record.parcelCode})${expLine ? ` / -${formatUzs(autoDelivExp!)} xarajat` : ''}`,
         });
         if (expectedStr) {
           cashLine = `\n• 💵 Kassada bo‘lishi kerak: *${expectedStr}*`;
@@ -611,6 +654,7 @@ export function createParcelRecordHandlers(
           `• Summa: ${formatUzs(record.amountReceived)}\n` +
           `• To‘lov turi: ${record.paymentMethod}\n` +
           `• Xodim: ${user.fullName}` +
+          expLine +
           cashLine,
         {
           parse_mode: 'Markdown',
@@ -875,16 +919,33 @@ export function createParcelRecordHandlers(
               paymentMethod: state.paymentMethod!,
               notes: text,
             });
+        const autoDelivExp = state.autoDeliveryExpenseAmount;
+        const photoForExp = state.photoFileId;
         zakasWizardMap.delete(ctx.from.id);
 
+        let expLine = '';
+        if (autoDelivExp && Number(autoDelivExp) > 0 && cashDeps) {
+          const own = await cashDeps.cashService.getOrCreateEmployeeCashAccount(user);
+          await cashDeps.expenseService.recordExpense(user, {
+            amount: autoDelivExp,
+            category: 'Yetkazib berish',
+            source: 'BRANCH_CASH',
+            paymentMethod: 'CASH',
+            cashAccountId: own.id,
+            note: `Zakas #${record.parcelCode} yetkazib berish`,
+            receiptFileId: photoForExp,
+          });
+          expLine = `\n• 🧾 Xarajatga yozildi: -${formatUzs(autoDelivExp)} (Yetkazib berish, rasm bilan)`;
+        }
+
         let cashLine = '';
-        if (record.paymentMethod === 'CASH' && cashDeps) {
+        if ((record.paymentMethod === 'CASH' || Boolean(expLine)) && cashDeps) {
           const expectedStr = await notifyCashBalanceUpdate({
             api: ctx.api,
             actor: user,
             userService: cashDeps.userService,
             cashService: cashDeps.cashService,
-            actionLabel: `+${formatUzs(record.amountReceived)} (Zakas #${record.parcelCode})`,
+            actionLabel: `+${formatUzs(record.amountReceived)} (Zakas #${record.parcelCode})${expLine ? ` / -${formatUzs(autoDelivExp!)} xarajat` : ''}`,
           });
           if (expectedStr) {
             cashLine = `\n• 💵 Kassada bo‘lishi kerak: *${expectedStr}*`;
@@ -898,6 +959,7 @@ export function createParcelRecordHandlers(
             `• To‘lov turi: ${record.paymentMethod}\n` +
             `• Izoh: ${record.notes ?? '—'}\n` +
             `• Xodim: ${user.fullName}` +
+            expLine +
             cashLine,
           {
             parse_mode: 'Markdown',
