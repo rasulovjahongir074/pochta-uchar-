@@ -231,8 +231,8 @@ export function createAppServer(deps: AppServerDeps): Server {
             deps.userService.listBranchUsers(adminActor),
             deps.paymentRepo
               ? deps.paymentRepo.listClickTransactions(adminActor.branchId, {
-                  from: dayStart,
-                  to: dayEnd,
+                  from: expenseFrom,
+                  to: expenseTo,
                 })
               : Promise.resolve([]),
             deps.debtRepo

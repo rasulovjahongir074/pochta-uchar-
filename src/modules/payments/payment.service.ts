@@ -301,4 +301,12 @@ export class PaymentService {
     }
     return this.repo.listClickWithoutReceipt(actor.branchId);
   }
+
+  async listClickWithReceipt(
+    actor: AuthUser,
+    range?: { from?: Date; to?: Date }
+  ): Promise<ClickTransactionDTO[]> {
+    const txs = await this.repo.listClickTransactions(actor.branchId, range);
+    return txs.filter((tx) => Boolean(tx.receiptFileId) && tx.status !== 'CANCELLED');
+  }
 }

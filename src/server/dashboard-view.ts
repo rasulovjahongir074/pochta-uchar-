@@ -227,6 +227,13 @@ export function renderDashboardPage(branchName: string): string {
           <div class="stat"><div class="label">⚖️ Kamomad / Ortiqcha</div><div class="val">\${fmt(r.closings.shortageTotal)} / \${fmt(r.closings.surplusTotal)}</div></div>
         </div>
         <div class="card">
+          <h2>💳 Click to‘lovlari va Cheklar</h2>
+          <table>
+            <tr><th>Sana</th><th>Summa</th><th>Holat</th><th>Izoh</th><th>Click cheki</th></tr>
+            \${(d.clickTxs || []).map(c => \`<tr><td>\${(c.occurredAt || '').slice(0,10)}</td><td><b>\${fmt(c.amount)}</b></td><td>\${c.status}</td><td>\${c.note || '—'}</td><td>\${c.receiptFileId ? \`<button class="btn" onclick="openPhoto('\${c.receiptFileId}')">🖼 Click cheki</button>\` : '<span class="badge b-yellow">Yuklanmagan</span>'}</td></tr>\`).join('')}
+          </table>
+        </div>
+        <div class="card">
           <h2>📈 Oxirgi 14 kunlik grafik (Naqd / Click / Xarajat)</h2>
           <div style="display:flex;gap:14px;font-size:12px;margin-bottom:10px;color:#94a3b8">
             <span><span style="display:inline-block;width:10px;height:10px;background:#22c55e;border-radius:2px"></span> Naqd</span>
@@ -286,10 +293,10 @@ export function renderDashboardPage(branchName: string): string {
           </table>
         </div>
         <div class="card">
-          <h2>💳 Click to‘lovlari va Cheklar (Tanlangan kun)</h2>
+          <h2>💳 Click to‘lovlari va Cheklar</h2>
           <table>
-            <tr><th>Summa</th><th>Holat</th><th>Izoh</th><th>Click cheki</th></tr>
-            \${(d.clickTxs || []).map(c => \`<tr><td><b>\${fmt(c.amount)}</b></td><td>\${c.status}</td><td>\${c.note || '—'}</td><td>\${c.receiptFileId ? \`<button class="btn" onclick="openPhoto('\${c.receiptFileId}')">🖼 Click cheki</button>\` : '<span class="badge b-yellow">Yuklanmagan</span>'}</td></tr>\`).join('')}
+            <tr><th>Sana</th><th>Summa</th><th>Holat</th><th>Izoh</th><th>Click cheki</th></tr>
+            \${(d.clickTxs || []).map(c => \`<tr><td>\${(c.occurredAt || '').slice(0,10)}</td><td><b>\${fmt(c.amount)}</b></td><td>\${c.status}</td><td>\${c.note || '—'}</td><td>\${c.receiptFileId ? \`<button class="btn" onclick="openPhoto('\${c.receiptFileId}')">🖼 Click cheki</button>\` : '<span class="badge b-yellow">Yuklanmagan</span>'}</td></tr>\`).join('')}
           </table>
         </div>\`;
 

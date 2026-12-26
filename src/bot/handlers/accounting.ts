@@ -120,7 +120,8 @@ export function createAccountingHandlers(deps: AccountingHandlerDeps): Composer<
       .text('💳 Click — Yetkazib berish', 'pay:PAYMENT_CLICK_DELIVERY')
       .text('💳 Click — Xizmat haqi', 'pay:PAYMENT_CLICK_SERVICE')
       .row()
-      .text('📸 Rasmi yo‘q Click to‘lovlar', 'clk_missing_photos');
+      .text('📸 Rasmi yo‘q Click to‘lovlar', 'clk_missing_photos')
+      .text('🖼 Bugungi Click cheklari', 'clk_photos_today');
 
     if (user.role === 'ADMIN') {
       kb.row().text('🔄 Click hisoboti bilan solishtirish', 'pay:CLICK_RECONCILE');
@@ -178,6 +179,25 @@ export function createAccountingHandlers(deps: AccountingHandlerDeps): Composer<
         `Qaysi biriga rasm yuklamoqchisiz, tanlang:`,
       { parse_mode: 'Markdown', reply_markup: kb }
     );
+  });
+
+  composer.callbackQuery('clk_photos_today', async (ctx) => {
+    await ctx.answerCallbackQuery();
+    const range = getDayRange(new Date());
+    const withPhotos = await deps.paymentService.listClickWithReceipt(ctx.authUser!, {
+      from: range.from,
+      to: range.to,
+    });
+    if (withPhotos.length === 0) {
+      await ctx.reply('Bugungi Click to‘lovlariga hali chek rasmi yuklanmagan.');
+      return;
+    }
+    for (const tx of withPhotos.slice(0, 10)) {
+      if (!tx.receiptFileId) continue;
+      await ctx.replyWithPhoto(tx.receiptFileId, {
+        caption: `💳 Click: ${formatUzs(tx.amount)}${tx.note ? `\n📝 ${tx.note}` : ''}`,
+      });
+    }
   });
 
   composer.callbackQuery(/^clk_photo:(.+)$/, async (ctx) => {
