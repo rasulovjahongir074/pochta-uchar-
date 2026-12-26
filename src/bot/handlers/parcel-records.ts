@@ -42,6 +42,7 @@ interface ZakasWizardState {
   ocrRawAmount?: string;
   ocrHasDelivery?: boolean;
   autoDeliveryExpenseAmount?: string;
+  autoSelfPickup?: boolean;
   amountReceived?: string;
   paymentMethod?: ParcelRecordPaymentMethod;
   createdAt: number;
@@ -572,6 +573,13 @@ export function createParcelRecordHandlers(
     const amt = ctx.match[1]!;
     state.amountReceived = amt;
     state.autoDeliveryExpenseAmount = undefined;
+    state.autoSelfPickup = Boolean(
+      state.ocrHasDelivery &&
+        state.ocrRawAmount &&
+        Number(state.ocrRawAmount) >= 25000 &&
+        Number(amt) > 0 &&
+        Number(amt) < Number(state.ocrRawAmount)
+    );
     await ctx.answerCallbackQuery();
 
     if (Number(amt) === 0) {
@@ -810,6 +818,7 @@ export function createParcelRecordHandlers(
       amountReceived: state.amountReceived!,
       paymentMethod: state.paymentMethod!,
       autoDelivExp: state.autoDeliveryExpenseAmount,
+      notes: state.autoSelfPickup ? '🏃 O‘zi olib ketdi (yetkazib berishsiz -25 000)' : undefined,
     };
     zakasWizardMap.delete(ctx.from.id);
     try {

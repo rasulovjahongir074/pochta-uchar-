@@ -278,18 +278,20 @@ export function renderDashboardPage(branchName: string): string {
 
       // 2. Zakaslar
       const z = d.zakasReport;
+      const selfPickupsCount = (z.records || []).filter(r => r.status !== 'CANCELLED' && r.notes && r.notes.includes('O‘zi olib ketdi')).length;
       document.getElementById('tab-zakas').innerHTML = \`
         <div class="grid">
           <div class="stat"><div class="label">📦 Bugungi zakaslar</div><div class="val">\${z.totalCount} ta</div></div>
           <div class="stat"><div class="label">💵 Naqd (zakaslar)</div><div class="val">\${fmt(z.cashTotal)}</div></div>
           <div class="stat"><div class="label">💳 Click (zakaslar)</div><div class="val">\${fmt(z.clickTotal)}</div></div>
+          <div class="stat"><div class="label">🏃 O‘zi olib ketdi</div><div class="val">\${selfPickupsCount} ta</div></div>
           <div class="stat"><div class="label">⚠️ Takroriy ID urinishlari</div><div class="val">\${z.duplicateAttempts.length} ta</div></div>
         </div>
         <div class="card">
           <h2>📦 Zakaslar ro‘yxati (Tanlangan kun)</h2>
           <table>
             <tr><th>Zakas ID</th><th>Xodim</th><th>Summa</th><th>Usul</th><th>Izoh</th><th>Rasm</th><th>Amal</th></tr>
-            \${z.records.map(rec => \`<tr><td><b>\${rec.parcelCode}</b></td><td>\${rec.employeeName || ''}</td><td>\${fmt(rec.amountReceived)}</td><td>\${rec.paymentMethod}</td><td>\${rec.notes || '—'}</td><td><button class="btn" onclick="openPhoto('\${rec.photoFileId}')">🖼 Ko‘rish</button></td><td>\${rec.status === 'CANCELLED' ? '<span class="badge b-red">Bekor qilingan</span>' : \`<button class="btn btn-red" onclick="if(confirm('Zakas bekor qilinsinmi?'))apiPost('/api/admin/zakas/' + encodeURIComponent('\${rec.parcelCode}') + '/cancel')">↩️ Bekor qilish</button>\`}</td></tr>\`).join('')}
+            \${z.records.map(rec => \`<tr><td><b>\${rec.parcelCode}</b></td><td>\${rec.employeeName || ''}</td><td>\${fmt(rec.amountReceived)}</td><td>\${rec.paymentMethod}</td><td>\${rec.notes && rec.notes.includes('O‘zi olib ketdi') ? '<span class="badge b-green">🏃 O‘zi olib ketdi (-25k)</span>' : (rec.notes || '—')}</td><td><button class="btn" onclick="openPhoto('\${rec.photoFileId}')">🖼 Ko‘rish</button></td><td>\${rec.status === 'CANCELLED' ? '<span class="badge b-red">Bekor qilingan</span>' : \`<button class="btn btn-red" onclick="if(confirm('Zakas bekor qilinsinmi?'))apiPost('/api/admin/zakas/' + encodeURIComponent('\${rec.parcelCode}') + '/cancel')">↩️ Bekor qilish</button>\`}</td></tr>\`).join('')}
           </table>
         </div>
         <div class="card">
