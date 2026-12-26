@@ -59,20 +59,45 @@ export function createAccountingHandlers(deps: AccountingHandlerDeps): Composer<
           acc.id,
           todayRange
         );
-        lines.push(
-          `*${acc.name}*`,
-          `• Boshlang‘ich: ${formatUzs(balance.openingBalance)}`,
-          `• Naqd tushum: ${formatUzs(balance.cashRevenue)}`,
-          `• Kirimlar: ${formatUzs(balance.cashInflows.plus(balance.transfersIn))}`,
-          `• Xarajatlar: ${formatUzs(balance.cashExpenses)}`,
-          `• Qaytarishlar: ${formatUzs(balance.refundsOut)}`,
-          `• O‘tkazmalar (chiqim): ${formatUzs(balance.transfersOut)}`,
-          `• *Kutilayotgan qoldiq:* ${formatUzs(balance.expectedBalance)}\n`
-        );
+        const inflows = balance.cashInflows.plus(balance.transfersIn);
+        const hasActivity =
+          balance.openingBalance.gt(ZERO) ||
+          balance.cashRevenue.gt(ZERO) ||
+          inflows.gt(ZERO) ||
+          balance.cashExpenses.gt(ZERO) ||
+          balance.refundsOut.gt(ZERO) ||
+          balance.transfersOut.gt(ZERO) ||
+          !balance.expectedBalance.eq(ZERO);
+
+        if (!hasActivity && acc.ownerId !== user.id) {
+          lines.push(`• *${acc.name}:* 0 so‘m`);
+          continue;
+        }
+
+        lines.push(`\n*${acc.name}*`);
+        if (balance.openingBalance.gt(ZERO)) {
+          lines.push(`• Boshlang‘ich: ${formatUzs(balance.openingBalance)}`);
+        }
+        lines.push(`• Naqd tushum: ${formatUzs(balance.cashRevenue)}`);
+        if (inflows.gt(ZERO)) {
+          lines.push(`• Kirimlar: ${formatUzs(inflows)}`);
+        }
+        if (balance.cashExpenses.gt(ZERO)) {
+          lines.push(`• Xarajatlar: ${formatUzs(balance.cashExpenses)}`);
+        }
+        if (balance.refundsOut.gt(ZERO)) {
+          lines.push(`• Qaytarishlar: ${formatUzs(balance.refundsOut)}`);
+        }
+        if (balance.transfersOut.gt(ZERO)) {
+          lines.push(`• O‘tkazmalar (chiqim): ${formatUzs(balance.transfersOut)}`);
+        }
+        lines.push(`• *Kassada qoldiq:* ${formatUzs(balance.expectedBalance)}`);
       }
 
       const personalDebt = await deps.expenseService.getEmployeePersonalDebtTotal(user);
-      lines.push(`👤 Shaxsiy xarajat bo‘yicha qarzdorlik: ${formatUzs(personalDebt)}`);
+      if (personalDebt.gt(ZERO)) {
+        lines.push(`\n👤 Shaxsiy xarajat bo‘yicha qarzdorlik: ${formatUzs(personalDebt)}`);
+      }
 
       const own = await deps.cashService.getOrCreateEmployeeCashAccount(user);
       const kb = new InlineKeyboard()
