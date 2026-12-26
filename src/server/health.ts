@@ -414,6 +414,47 @@ export function createAppServer(deps: AppServerDeps): Server {
           return;
         }
 
+        const zakasRemoveDelivMatch = pathname.match(/^\/api\/admin\/zakas\/([^/]+)\/remove-delivery$/);
+        if (req.method === 'POST' && zakasRemoveDelivMatch) {
+          const code = decodeURIComponent(zakasRemoveDelivMatch[1]!);
+          const rec = await deps.parcelRecordService.findByCode(adminActor, code);
+          if (!rec) {
+            sendJson(res, 404, { error: 'Zakas topilmadi' });
+            return;
+          }
+          if (rec.status === 'CANCELLED') {
+            sendJson(res, 400, { error: 'Bekor qilingan zakasni o‘zgartirib bo‘lmaydi' });
+            return;
+          }
+          if (Number(rec.amountReceived) < 25000) {
+            sendJson(res, 400, { error: 'Zakas summasi 25 000 so‘mdan kam' });
+            return;
+          }
+          const newAmount = String(Number(rec.amountReceived) - 25000);
+          const updated = await deps.parcelRecordService.correctParcelRecordPayment(adminActor, {
+            parcelCode: rec.parcelCode,
+            newAmount,
+            newMethod: rec.paymentMethod,
+            reason: '🏃 O‘zi olib ketdi (yetkazib berish o‘chirildi -25 000)',
+          });
+          const branchExpenses = await deps.expenseRepo.listBranchExpenses(adminActor.branchId);
+          for (const ex of branchExpenses) {
+            if (
+              ex.approvalStatus !== 'REJECTED' &&
+              ex.approvalStatus !== 'REIMBURSED' &&
+              ex.note?.includes(`Zakas #${rec.parcelCode}`)
+            ) {
+              await deps.expenseService.cancelExpense(
+                adminActor,
+                ex.id,
+                'Yetkazib berish o‘chirildi (O‘zi olib ketdi)'
+              );
+            }
+          }
+          sendJson(res, 200, updated);
+          return;
+        }
+
         const zakasCancelMatch = pathname.match(/^\/api\/admin\/zakas\/([^/]+)\/cancel$/);
         if (req.method === 'POST' && zakasCancelMatch) {
           const code = decodeURIComponent(zakasCancelMatch[1]!);

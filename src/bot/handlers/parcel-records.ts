@@ -737,7 +737,7 @@ export function createParcelRecordHandlers(
         amountReceived: amountReceived!,
         paymentMethod: method as ParcelRecordPaymentMethod,
         autoDelivExp: Number(delivExp) > 0 ? delivExp : undefined,
-        notes: tag === 'SELF' ? '🏃 O‘zi olib ketdi (yetkazib berishsiz -25 000)' : undefined,
+        notes: tag === 'SELF' ? '🏃 O‘zi olib ketdi (yetkazib berish o‘chirildi -25 000)' : undefined,
       });
     } catch (err) {
       zakasWizardMap.delete(ctx.from.id);
@@ -818,7 +818,7 @@ export function createParcelRecordHandlers(
       amountReceived: state.amountReceived!,
       paymentMethod: state.paymentMethod!,
       autoDelivExp: state.autoDeliveryExpenseAmount,
-      notes: state.autoSelfPickup ? '🏃 O‘zi olib ketdi (yetkazib berishsiz -25 000)' : undefined,
+      notes: state.autoSelfPickup ? '🏃 O‘zi olib ketdi (yetkazib berish o‘chirildi -25 000)' : undefined,
     };
     zakasWizardMap.delete(ctx.from.id);
     try {
@@ -1068,7 +1068,9 @@ export function createParcelRecordHandlers(
         amountReceived: state.amountReceived!,
         paymentMethod: state.paymentMethod!,
         autoDelivExp: state.autoDeliveryExpenseAmount,
-        notes: text,
+        notes: state.autoSelfPickup
+          ? `🏃 O‘zi olib ketdi (yetkazib berish o‘chirildi -25 000) — ${text}`
+          : text,
       };
       zakasWizardMap.delete(ctx.from.id);
       try {
