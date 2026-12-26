@@ -217,13 +217,13 @@ export function renderDashboardPage(branchName: string): string {
 
       // 1. Overview
       const r = d.report;
+      const totalCashInRegisters = (r.cashAccounts || []).reduce((s, a) => s + Number(a.expectedBalance || 0), 0);
       document.getElementById('tab-overview').innerHTML = \`
         <div class="grid">
+          <div class="stat" style="border-color:#22c55e"><div class="label">💰 Kassada bor (Sof naqd)</div><div class="val" style="color:#4ade80">\${fmt(totalCashInRegisters)}</div></div>
           <div class="stat"><div class="label">💵 Naqd tushum (jami)</div><div class="val">\${fmt(r.revenue.cashGross)}</div></div>
+          <div class="stat"><div class="label">🧾 Xarajatlar (kassadan)</div><div class="val" style="color:#f87171">\${fmt(r.expenses.branchCashTotal)}</div></div>
           <div class="stat"><div class="label">💳 Click sof tushumi</div><div class="val">\${fmt(r.click.netClickRevenue)}</div></div>
-          <div class="stat"><div class="label">📦 Posilka COD (daromad emas)</div><div class="val">\${fmt(r.revenue.parcelCodTotal)}</div></div>
-          <div class="stat"><div class="label">💼 Filial xizmat daromadi</div><div class="val">\${fmt(r.revenue.serviceIncomeTotal)}</div></div>
-          <div class="stat"><div class="label">🧾 Jami xarajatlar</div><div class="val">\${fmt(r.expenses.total)}</div></div>
           <div class="stat"><div class="label">⚖️ Kamomad / Ortiqcha</div><div class="val">\${fmt(r.closings.shortageTotal)} / \${fmt(r.closings.surplusTotal)}</div></div>
         </div>
         <div class="card">

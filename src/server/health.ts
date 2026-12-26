@@ -269,6 +269,7 @@ export function createAppServer(deps: AppServerDeps): Server {
             else if (p.method === 'CLICK') entry.click += Number(p.amount);
           }
           for (const ex of chartExpenses) {
+            if (ex.approvalStatus === 'REJECTED') continue;
             const key = ex.expenseDate.toISOString().slice(0, 10);
             const entry = chartMap.get(key);
             if (!entry) continue;

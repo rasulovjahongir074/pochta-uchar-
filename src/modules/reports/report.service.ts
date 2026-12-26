@@ -195,7 +195,9 @@ export class ReportService {
       const empPayments = allPayments.filter(
         (p) => p.receivedById === emp.id && p.status !== 'CANCELLED'
       );
-      const empExpenses = allExpenses.filter((e) => e.responsibleId === emp.id);
+      const empExpenses = allExpenses.filter(
+        (e) => e.responsibleId === emp.id && e.approvalStatus !== 'REJECTED'
+      );
 
       const cashCollected = empPayments
         .filter((p) => p.method === 'CASH')
