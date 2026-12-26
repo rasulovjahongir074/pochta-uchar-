@@ -11,6 +11,11 @@ export const ParcelOcrSchema = z.object({
   parcelCode: NullableStringOrNumber,
   trackingNumber: NullableStringOrNumber,
   visibleAmount: NullableStringOrNumber,
+  hasDeliveryService: z
+    .union([z.boolean(), z.string()])
+    .nullable()
+    .optional()
+    .transform((v) => v === true || String(v).toLowerCase() === 'true'),
 });
 
 export type ParcelOcrResult = z.infer<typeof ParcelOcrSchema>;
@@ -36,9 +41,10 @@ export class ParcelOcrService {
           role: 'system',
           content:
             'UCHAR EXPRESS posilka yorlig‘i (chek) rasmidan quyidagi maydonlarni JSON formatda ajrat:\n' +
-            '- parcelCode: "ID:" yonidagi raqam (masalan "1229810" yoki "ZK-1024", yo‘q bo‘lsa null)\n' +
+            '- parcelCode: "ID:" yonidagi raqam (masalan "1232402", yo‘q bo‘lsa null)\n' +
             '- trackingNumber: shtrix-kod yoki tracking raqami (yo‘q bo‘lsa null)\n' +
-            '- visibleAmount: "Jami:" yoki "Narx:" yonidagi summa faqat raqamda, vergul/bo‘shliqsiz (masalan "25000", yo‘q bo‘lsa null).',
+            '- visibleAmount: "Jami:" yoki "Narx:" yonidagi summa faqat raqamda, vergul/bo‘shliqsiz (masalan "71000", yo‘q bo‘lsa null)\n' +
+            '- hasDeliveryService: agar yorliqning pastida "Servislar : Yetkazib berish" yoki "Yetkazib berish" yozuvi bo‘lsa true, bo‘lmasa false.',
         },
         {
           role: 'user',

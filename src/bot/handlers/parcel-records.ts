@@ -39,6 +39,8 @@ interface ZakasWizardState {
   photoFileId?: string;
   parcelCode?: string;
   ocrAmount?: string;
+  ocrRawAmount?: string;
+  ocrHasDelivery?: boolean;
   amountReceived?: string;
   paymentMethod?: ParcelRecordPaymentMethod;
   createdAt: number;
@@ -196,7 +198,13 @@ export function createParcelRecordHandlers(
           const dataUrl = `data:image/jpeg;base64,${imgBuf.toString('base64')}`;
           const ocr = await ocrDeps.parcelOcr.extractFromPhotoUrl(dataUrl);
           if (ocr.visibleAmount && /^\d+(\.\d{1,2})?$/.test(ocr.visibleAmount.replace(/[,_\s]/g, ''))) {
-            state.ocrAmount = ocr.visibleAmount.replace(/[,_\s]/g, '');
+            const rawNum = Number(ocr.visibleAmount.replace(/[,_\s]/g, ''));
+            state.ocrRawAmount = String(rawNum);
+            state.ocrHasDelivery = ocr.hasDeliveryService;
+            state.ocrAmount =
+              ocr.hasDeliveryService && rawNum >= 25000
+                ? String(rawNum - 25000)
+                : String(rawNum);
           }
           const detectedId = ocr.parcelCode ?? ocr.trackingNumber;
           if (detectedId) {
@@ -204,7 +212,11 @@ export function createParcelRecordHandlers(
             const kb = new InlineKeyboard().text(`✅ Ha, shu ID: ${cleanCode}`, `zk_ocr_id:${cleanCode}`);
             await ctx.reply(
               `🤖 *AI rasmdan topdi:*\n• Zakas ID: \`${cleanCode}\`\n` +
-                (state.ocrAmount ? `• Ko‘ringan summa: ${formatUzs(state.ocrAmount)}\n` : '') +
+                (state.ocrRawAmount
+                  ? state.ocrHasDelivery && Number(state.ocrRawAmount) >= 25000
+                    ? `• Yorliqdagi narx: ${formatUzs(state.ocrRawAmount)}\n• 🚚 Yetkazib berish: -25 000 so‘m\n• *Sof summa: ${formatUzs(state.ocrAmount!)}*\n`
+                    : `• Ko‘ringan summa: ${formatUzs(state.ocrAmount!)}\n`
+                  : '') +
                 `\nTasdiqlaysizmi yoki boshqa Zakas ID kiriting:`,
               { parse_mode: 'Markdown', reply_markup: kb }
             );
@@ -366,22 +378,26 @@ export function createParcelRecordHandlers(
           const dataUrl = `data:image/jpeg;base64,${imgBuf.toString('base64')}`;
           const ocr = await ocrDeps.parcelOcr.extractFromPhotoUrl(dataUrl);
           if (ocr.visibleAmount && /^\d+(\.\d{1,2})?$/.test(ocr.visibleAmount.replace(/[,_\s]/g, ''))) {
-            activeState.ocrAmount = ocr.visibleAmount.replace(/[,_\s]/g, '');
+            const rawNum = Number(ocr.visibleAmount.replace(/[,_\s]/g, ''));
+            activeState.ocrRawAmount = String(rawNum);
+            activeState.ocrHasDelivery = ocr.hasDeliveryService;
+            activeState.ocrAmount =
+              ocr.hasDeliveryService && rawNum >= 25000
+                ? String(rawNum - 25000)
+                : String(rawNum);
           }
           const detectedId = ocr.parcelCode ?? ocr.trackingNumber;
           if (detectedId) {
             const cleanCode = service.normalizeCode(detectedId);
             const kb = new InlineKeyboard().text(`✅ Ha, shu ID: ${cleanCode}`, `zk_ocr_id:${cleanCode}`);
-            if (activeState.ocrAmount && Number(activeState.ocrAmount) > 0) {
-              kb.row().text(
-                `🧾 ${formatUzs(activeState.ocrAmount)} xarajatga (Yetkazib berish) minus qilaymi?`,
-                `zk_ocr_exp:${activeState.ocrAmount}:${cleanCode}`
-              );
-            }
             await ctx.reply(
               `✅ Rasm qabul qilindi.\n\n🤖 *AI rasmdan topdi:*\n` +
                 `• Zakas ID: \`${cleanCode}\`\n` +
-                (activeState.ocrAmount ? `• Ko‘ringan summa: ${formatUzs(activeState.ocrAmount)}\n` : '') +
+                (activeState.ocrRawAmount
+                  ? activeState.ocrHasDelivery && Number(activeState.ocrRawAmount) >= 25000
+                    ? `• Yorliqdagi narx: ${formatUzs(activeState.ocrRawAmount)}\n• 🚚 Yetkazib berish: -25 000 so‘m\n• *Sof summa: ${formatUzs(activeState.ocrAmount!)}*\n`
+                    : `• Ko‘ringan summa: ${formatUzs(activeState.ocrAmount!)}\n`
+                  : '') +
                 `\nTasdiqlaysizmi yoki boshqa Zakas ID kiriting:`,
               { parse_mode: 'Markdown', reply_markup: kb }
             );
@@ -464,7 +480,14 @@ export function createParcelRecordHandlers(
 
       const kb = new InlineKeyboard();
       if (state.ocrAmount) {
-        kb.text(`🤖 ${formatUzs(state.ocrAmount)}`, `zk_amt:${state.ocrAmount}`).row();
+        const label =
+          state.ocrHasDelivery && state.ocrRawAmount && Number(state.ocrRawAmount) >= 25000
+            ? `🤖 ${formatUzs(state.ocrAmount)} (-25 000 ayirildi)`
+            : `🤖 ${formatUzs(state.ocrAmount)}`;
+        kb.text(label, `zk_amt:${state.ocrAmount}`).row();
+        if (state.ocrHasDelivery && state.ocrRawAmount && state.ocrRawAmount !== state.ocrAmount) {
+          kb.text(`💵 ${formatUzs(state.ocrRawAmount)} (ayirmasdan)`, `zk_amt:${state.ocrRawAmount}`).row();
+        }
       }
       kb.text('⏭ To‘lovsiz (0)', 'zk_amt:0')
         .text('15 000', 'zk_amt:15000')

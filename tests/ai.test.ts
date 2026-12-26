@@ -278,17 +278,19 @@ describe('AI Modules (Read-Only, Grounded, RBAC)', () => {
       isConfigured: () => true,
       async complete() {
         return JSON.stringify({
-          parcelCode: 'ZK-777',
-          trackingNumber: 'UE-777',
-          visibleAmount: 125000,
+          parcelCode: '1232402',
+          trackingNumber: null,
+          visibleAmount: 71000,
+          hasDeliveryService: true,
         });
       },
     };
 
     const parcelOcr = new ParcelOcrService(mockLlm);
     const ocrResult = await parcelOcr.extractFromPhotoUrl('https://example.com/zakas.jpg');
-    expect(ocrResult.parcelCode).toBe('ZK-777');
-    expect(ocrResult.visibleAmount).toBe('125000');
+    expect(ocrResult.parcelCode).toBe('1232402');
+    expect(ocrResult.visibleAmount).toBe('71000');
+    expect(ocrResult.hasDeliveryService).toBe(true);
 
     // 15:00 UTC == 20:00 Tashkent (UTC+5)
     const parts = getTashkentDateParts(new Date('2026-12-24T15:00:00.000Z'));
