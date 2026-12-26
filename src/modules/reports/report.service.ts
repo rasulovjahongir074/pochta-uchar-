@@ -244,23 +244,41 @@ export class ReportService {
   }
 
   exportReportToCsv(report: BranchFinancialReport): string {
+    const formatTashkentDate = (d: Date) =>
+      new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Tashkent' }).format(d);
+    const fromStr = formatTashkentDate(report.from);
+    const toStr = formatTashkentDate(report.to);
+    const dateLabel = fromStr === toStr ? toStr : `${fromStr} — ${toStr}`;
+
     const rows: string[][] = [
       ['Hisobot', report.periodLabel],
-      ['Davr boshlanishi', report.from.toISOString()],
-      ['Davr tugashi', report.to.toISOString()],
+      ['Sana', dateLabel],
       ['Naqd tushum (jami)', report.revenue.cashGross.toFixed(2)],
       ['Click tushum (sof)', report.click.netClickRevenue.toFixed(2)],
-      ['Posilka COD (daromad emas)', report.revenue.parcelCodTotal.toFixed(2)],
-      ['Filial xizmat daromadi', report.revenue.serviceIncomeTotal.toFixed(2)],
       ['Filial kassa xarajatlari', report.expenses.branchCashTotal.toFixed(2)],
       ['Xodim shaxsiy qarzdorligi', report.expenses.personalDebtTotal.toFixed(2)],
       ['Kamomad jami', report.closings.shortageTotal.toFixed(2)],
       ['Ortiqcha pul jami', report.closings.surplusTotal.toFixed(2)],
-      ['Posilkalar jami', String(report.parcels.total)],
-      ['Topshirilgan posilkalar', String(report.parcels.delivered)],
-      ['Mijozlar soni', String(report.customers.totalCustomers)],
-      ['Tashriflar soni', String(report.customers.visitsInPeriod)],
     ];
+
+    if (report.cashAccounts.length > 0) {
+      rows.push(['', '']);
+      rows.push(['Kassa qoldiqlari', 'Summa']);
+      for (const acc of report.cashAccounts) {
+        rows.push([acc.name, acc.expectedBalance.toFixed(2)]);
+      }
+    }
+
+    if (report.employeeBreakdown.length > 0) {
+      rows.push(['', '']);
+      rows.push(['Xodimlar', 'Naqd / Click / Xarajat / Qoldiq']);
+      for (const emp of report.employeeBreakdown) {
+        rows.push([
+          emp.employeeName,
+          `Naqd: ${emp.cashCollected.toFixed(2)} | Click: ${emp.clickCollected.toFixed(2)} | Xarajat: ${emp.expenseTotal.toFixed(2)} | Qoldiq: ${emp.cashBalance.toFixed(2)}`,
+        ]);
+      }
+    }
 
     const csv = rows
       .map((r) => r.map((cell) => `"${cell.replace(/"/g, '""')}"`).join(','))

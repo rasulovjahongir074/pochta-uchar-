@@ -9,12 +9,9 @@ function formatReportText(report: BranchFinancialReport): string {
     `📊 *${report.periodLabel}*\n`,
     `💰 *Tushumlar:*`,
     `• Naqd jami: ${formatUzs(report.revenue.cashGross)}`,
-    `• Click (sof tushum): ${formatUzs(report.click.netClickRevenue)}`,
-    `• Posilka COD (daromad emas): ${formatUzs(report.revenue.parcelCodTotal)}`,
-    `• Filial xizmat daromadi: ${formatUzs(report.revenue.serviceIncomeTotal)}\n`,
+    `• Click (sof tushum): ${formatUzs(report.click.netClickRevenue)}\n`,
     `🧾 *Xarajatlar:*`,
     `• Filial kassasidan: ${formatUzs(report.expenses.branchCashTotal)}`,
-    `• Kompaniya hisobidan: ${formatUzs(report.expenses.companyAccountTotal)}`,
     `• Xodim shaxsiy qarzdorligi: ${formatUzs(report.expenses.personalDebtTotal)}\n`,
     `💵 *Kassa qoldiqlari:*`,
   ];
@@ -27,9 +24,7 @@ function formatReportText(report: BranchFinancialReport): string {
     `\n🕒 *Kunlik yopilishlar:*`,
     `• Yopilgan: ${report.closings.submittedCount}`,
     `• Kamomad: ${formatUzs(report.closings.shortageTotal)}`,
-    `• Ortiqcha pul: ${formatUzs(report.closings.surplusTotal)}\n`,
-    `📦 *Posilkalar:* jami ${report.parcels.total} (topshirilgan: ${report.parcels.delivered}, jarayonda: ${report.parcels.inBranchOrPending}, qaytarilgan: ${report.parcels.returned})`,
-    `👤 *Mijozlar:* ${report.customers.totalCustomers} ta (davr tashriflari: ${report.customers.visitsInPeriod})`
+    `• Ortiqcha pul: ${formatUzs(report.closings.surplusTotal)}`
   );
 
   if (report.employeeBreakdown.length > 0) {
