@@ -109,10 +109,16 @@ export function createAppServer(deps: AppServerDeps): Server {
     const pathname = parsedUrl.pathname;
 
     try {
-      // 1. Health check (public for Render/UptimeRobot)
-      if (req.method === 'GET' && pathname === '/health') {
+      // 1. Health check (public for Render/UptimeRobot — supports both GET and HEAD)
+      if ((req.method === 'GET' || req.method === 'HEAD') && pathname === '/health') {
         const dbConnected = await deps.checkDb();
-        sendJson(res, dbConnected ? 200 : 503, {
+        const statusCode = dbConnected ? 200 : 503;
+        if (req.method === 'HEAD') {
+          res.writeHead(statusCode, { 'Content-Type': 'application/json; charset=utf-8' });
+          res.end();
+          return;
+        }
+        sendJson(res, statusCode, {
           status: dbConnected ? 'ok' : 'degraded',
           service: 'uchar-express-ai',
           database: dbConnected ? 'connected' : 'disconnected',

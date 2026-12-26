@@ -19,9 +19,14 @@ export async function checkDatabaseHealth(client: PrismaClient = getPrismaClient
   try {
     await client.$queryRaw`SELECT 1`;
     return true;
-  } catch (error) {
-    getLogger().error({ err: error }, 'Database health check failed');
-    return false;
+  } catch {
+    try {
+      await client.$queryRaw`SELECT 1`;
+      return true;
+    } catch (error) {
+      getLogger().error({ err: error }, 'Database health check failed');
+      return false;
+    }
   }
 }
 
