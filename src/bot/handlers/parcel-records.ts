@@ -404,11 +404,11 @@ export function createParcelRecordHandlers(
                   .row()
                   .text(
                     `🏃 Naqd ${formatUzs(activeState.ocrAmount)} (O‘zi olib ketdi)`,
-                    `zk_fast:${cleanCode}:CASH:${activeState.ocrAmount}:0`
+                    `zk_fast:${cleanCode}:CASH:${activeState.ocrAmount}:0:SELF`
                   )
                   .text(
                     `🏃 Click ${formatUzs(activeState.ocrAmount)} (O‘zi olib ketdi)`,
-                    `zk_fast:${cleanCode}:CLICK:${activeState.ocrAmount}:0`
+                    `zk_fast:${cleanCode}:CLICK:${activeState.ocrAmount}:0:SELF`
                   )
                   .row();
               } else {
@@ -701,13 +701,13 @@ export function createParcelRecordHandlers(
     );
   };
 
-  composer.callbackQuery(/^zk_fast:([^:]+):(CASH|CLICK):(\d+(?:\.\d{1,2})?):(\d+(?:\.\d{1,2})?)$/, async (ctx) => {
+  composer.callbackQuery(/^zk_fast:([^:]+):(CASH|CLICK):(\d+(?:\.\d{1,2})?):(\d+(?:\.\d{1,2})?)(?::(SELF))?$/, async (ctx) => {
     const state = getWizard(ctx.from.id);
     if (!state || !state.photoFileId) {
       await ctx.answerCallbackQuery({ text: 'Jarayon eskirgan. Rasmni qayta yuboring.', show_alert: true });
       return;
     }
-    const [, parcelCode, method, amountReceived, delivExp] = ctx.match;
+    const [, parcelCode, method, amountReceived, delivExp, tag] = ctx.match;
     const user = ctx.authUser!;
     try {
       const dup = await service.checkDuplicate(user, parcelCode!);
@@ -729,6 +729,7 @@ export function createParcelRecordHandlers(
         amountReceived: amountReceived!,
         paymentMethod: method as ParcelRecordPaymentMethod,
         autoDelivExp: Number(delivExp) > 0 ? delivExp : undefined,
+        notes: tag === 'SELF' ? '🏃 O‘zi olib ketdi (yetkazib berishsiz -25 000)' : undefined,
       });
     } catch (err) {
       zakasWizardMap.delete(ctx.from.id);
@@ -839,6 +840,16 @@ export function createParcelRecordHandlers(
         lines.push(
           `• ${e.employeeName}: ${e.count} ta (Naqd ${formatUzs(e.cashTotal)}, Click ${formatUzs(e.clickTotal)}, To‘lovsiz ${e.unpaidCount})`
         );
+      }
+    }
+
+    const selfPickups = report.records.filter(
+      (r) => r.status !== 'CANCELLED' && r.notes?.includes('O‘zi olib ketdi')
+    );
+    if (selfPickups.length > 0) {
+      lines.push(`\n🏃 *O‘zi olib ketganlar (${selfPickups.length} ta):*`);
+      for (const s of selfPickups.slice(0, 15)) {
+        lines.push(`• \`${s.parcelCode}\` — ${formatUzs(s.amountReceived)} (${s.paymentMethod})`);
       }
     }
 
