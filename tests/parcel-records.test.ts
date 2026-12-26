@@ -383,4 +383,22 @@ describe('ParcelRecord (Zakaslarni rasm va ID orqali hisobga olish)', () => {
     const cashSummary = await cashService.getAccountBalanceSummary(emp1, 'acc-emp1');
     expect(cashSummary.balance.expectedBalance.toFixed(2)).toBe('0.00');
   });
+
+  it('cancels a mistaken zakas and reverses its cash payment without deleting financial history', async () => {
+    const { cashService, recordService } = makeZakasStore();
+
+    await recordService.createParcelRecord(emp1, {
+      parcelCode: '1232402',
+      photoFileId: 'photo-err',
+      amountReceived: '71000',
+      paymentMethod: 'CASH',
+    });
+
+    const cancelled = await recordService.cancelParcelRecord(emp1, '1232402', 'Xato kiritildi');
+    expect(cancelled.status).toBe('CANCELLED');
+    expect(cancelled.amountReceived.toFixed(2)).toBe('0.00');
+
+    const cashSummary = await cashService.getAccountBalanceSummary(emp1, 'acc-emp1');
+    expect(cashSummary.balance.expectedBalance.toFixed(2)).toBe('0.00');
+  });
 });

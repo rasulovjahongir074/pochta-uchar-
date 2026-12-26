@@ -327,6 +327,61 @@ export class ParcelRecordService {
     return rec;
   }
 
+  async cancelParcelRecord(
+    actor: AuthUser,
+    rawCode: string,
+    reason = 'Xato kiritilgan zakas bekor qilindi'
+  ): Promise<ParcelRecordDTO> {
+    const parcelCode = this.normalizeCode(rawCode);
+    const existing = await this.repo.findByCode(parcelCode);
+    if (!existing || existing.branchId !== actor.branchId) {
+      throw new Error('NOT_FOUND: Zakas topilmadi.');
+    }
+    if (existing.status === 'CANCELLED') {
+      throw new Error('INVALID_OPERATION: Ushbu zakas allaqachon bekor qilingan.');
+    }
+    if (actor.role !== 'ADMIN' && existing.employeeId !== actor.id) {
+      throw new Error('FORBIDDEN: Faqat o‘zingiz kiritgan zakasni yoki administrator bekor qila oladi.');
+    }
+
+    const cleanReason = reason.trim() || 'Xato kiritilgan zakas bekor qilindi';
+    const stamp = Date.now();
+
+    if (existing.paymentId && toDecimal(existing.amountReceived).gt(ZERO)) {
+      await this.paymentService.refundPayment(actor, {
+        paymentId: existing.paymentId,
+        amount: existing.amountReceived,
+        reason: `Zakas #${parcelCode} bekor qilindi: ${cleanReason}`,
+        idempotencyKey: `CANCEL-REF-${existing.paymentId}-${stamp}`,
+      });
+    }
+
+    const updated = await this.repo.updateRecord(existing.id, {
+      parcelCode: existing.parcelCode,
+      amountReceived: ZERO,
+      paymentMethod: 'NONE',
+      paymentId: existing.paymentId,
+      notes: `${existing.notes ? `${existing.notes} | ` : ''}[BEKOR QILINDI: ${cleanReason}]`,
+      status: 'CANCELLED',
+    });
+
+    await this.auditService.log({
+      userId: actor.id,
+      branchId: actor.branchId,
+      action: 'PARCEL_RECORD_CANCELLED',
+      entityType: 'ParcelRecord',
+      entityId: updated.id,
+      details: {
+        parcelCode,
+        previousAmount: existing.amountReceived.toFixed(2),
+        previousMethod: existing.paymentMethod,
+        reason: cleanReason,
+      },
+    });
+
+    return updated;
+  }
+
   async correctParcelRecordPayment(
     actor: AuthUser,
     input: {

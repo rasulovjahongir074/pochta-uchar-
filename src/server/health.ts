@@ -402,6 +402,18 @@ export function createAppServer(deps: AppServerDeps): Server {
           return;
         }
 
+        const zakasCancelMatch = pathname.match(/^\/api\/admin\/zakas\/([^/]+)\/cancel$/);
+        if (req.method === 'POST' && zakasCancelMatch) {
+          const code = decodeURIComponent(zakasCancelMatch[1]!);
+          const updated = await deps.parcelRecordService.cancelParcelRecord(
+            adminActor,
+            code,
+            'Admin web paneldan bekor qilindi'
+          );
+          sendJson(res, 200, updated);
+          return;
+        }
+
         const closeReviewMatch = pathname.match(/^\/api\/admin\/closings\/([^/]+)\/review$/);
         if (req.method === 'POST' && closeReviewMatch) {
           const body = JSON.parse(await readBody(req)) as {

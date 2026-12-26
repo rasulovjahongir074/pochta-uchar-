@@ -23,16 +23,19 @@ export interface SchedulerDeps {
 export function getTashkentDateParts(now: Date = new Date()): {
   dateKey: string;
   hour: number;
+  minute: number;
 } {
   const tashkentMs = now.getTime() + 5 * 60 * 60 * 1000;
   const t = new Date(tashkentMs);
   const dateKey = t.toISOString().slice(0, 10);
   const hour = t.getUTCHours();
-  return { dateKey, hour };
+  const minute = t.getUTCMinutes();
+  return { dateKey, hour, minute };
 }
 
 export class DailyReminderScheduler {
   private timer: NodeJS.Timeout | null = null;
+  private lastPreCloseReminderDate: string | null = null;
   private lastAutoCloseDate: string | null = null;
   private lastSummaryDate: string | null = null;
   private readonly autoCloseHour: number;
@@ -59,9 +62,18 @@ export class DailyReminderScheduler {
 
   async tick(now: Date = new Date()): Promise<void> {
     const logger = getLogger();
-    const { dateKey, hour } = getTashkentDateParts(now);
+    const { dateKey, hour, minute } = getTashkentDateParts(now);
 
     try {
+      if (
+        hour === this.autoCloseHour - 1 &&
+        minute >= 45 &&
+        this.lastPreCloseReminderDate !== dateKey
+      ) {
+        this.lastPreCloseReminderDate = dateKey;
+        await this.sendPreCloseReminders(now);
+      }
+
       if (hour >= this.autoCloseHour && this.lastAutoCloseDate !== dateKey) {
         this.lastAutoCloseDate = dateKey;
         await this.autoCloseUnclosedRegisters(now);
@@ -74,6 +86,54 @@ export class DailyReminderScheduler {
     } catch (err) {
       logger.error({ err }, 'DailyReminderScheduler tick error');
     }
+  }
+
+  /**
+   * 19:45 da (kassa yopilishidan 15 daqiqa oldin) yopilmagan kassalarga eslatma yuboradi.
+   */
+  async sendPreCloseReminders(now: Date = new Date()): Promise<number> {
+    const today = normalizeClosingDate(now);
+    const activeUsers = await this.deps.prisma.user.findMany({
+      where: { isActive: true },
+      include: { cashAccount: true },
+    });
+
+    const closings = await this.deps.prisma.dailyClosing.findMany({
+      where: { closingDate: today },
+      select: { cashAccountId: true },
+    });
+    const closedAccountIds = new Set(closings.map((c) => c.cashAccountId));
+
+    const missingClickByBranch = new Map<string, number>();
+    const missingClicks = await this.deps.prisma.clickTransaction.groupBy({
+      by: ['branchId'],
+      where: { receiptFileId: null, status: { not: 'CANCELLED' } },
+      _count: { _all: true },
+    });
+    for (const row of missingClicks) {
+      missingClickByBranch.set(row.branchId, row._count._all);
+    }
+
+    let reminded = 0;
+    for (const u of activeUsers) {
+      if (!u.cashAccount || closedAccountIds.has(u.cashAccount.id)) continue;
+      const missingClickCount = missingClickByBranch.get(u.branchId) ?? 0;
+      const text =
+        `⏰ *ESLATMA (19:45):* Kassa 15 daqiqadan keyin (20:00 da) avtomatik yopiladi!\n\n` +
+        `• Iltimos, barcha xarajatlarni va tushumlarni kiritib qo‘ying.` +
+        (missingClickCount > 0
+          ? `\n• 📸 Rasmi yuklanmagan *${missingClickCount} ta* Click to‘lovi bor (💰 To‘lovlar → 📸 Rasmi yo‘q Click to‘lovlar).`
+          : '');
+      try {
+        await this.deps.api.sendMessage(u.telegramId.toString(), text, {
+          parse_mode: 'Markdown',
+        });
+        reminded += 1;
+      } catch {
+        // Ignore unreachable user
+      }
+    }
+    return reminded;
   }
 
   /**

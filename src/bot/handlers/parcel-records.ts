@@ -390,7 +390,37 @@ export function createParcelRecordHandlers(
           const detectedId = ocr.parcelCode ?? ocr.trackingNumber;
           if (detectedId) {
             const cleanCode = service.normalizeCode(detectedId);
-            const kb = new InlineKeyboard().text(`✅ Ha, shu ID: ${cleanCode}`, `zk_ocr_id:${cleanCode}`);
+            const kb = new InlineKeyboard();
+            if (activeState.ocrAmount && cleanCode.length <= 24) {
+              if (activeState.ocrHasDelivery && Number(activeState.ocrRawAmount) >= 25000) {
+                kb.text(
+                  `🚚 Naqd ${formatUzs(activeState.ocrRawAmount!)} (-25k → ${formatUzs(activeState.ocrAmount)})`,
+                  `zk_fast:${cleanCode}:CASH:${activeState.ocrRawAmount}:25000`
+                )
+                  .row()
+                  .text(
+                    `💳 Click ${formatUzs(activeState.ocrRawAmount!)} (-25k → ${formatUzs(activeState.ocrAmount)})`,
+                    `zk_fast:${cleanCode}:CLICK:${activeState.ocrRawAmount}:25000`
+                  )
+                  .row()
+                  .text(
+                    `💵 Naqd ${formatUzs(activeState.ocrAmount)} (xarajatsiz)`,
+                    `zk_fast:${cleanCode}:CASH:${activeState.ocrAmount}:0`
+                  )
+                  .row();
+              } else {
+                kb.text(
+                  `💵 Naqd ${formatUzs(activeState.ocrAmount)}`,
+                  `zk_fast:${cleanCode}:CASH:${activeState.ocrAmount}:0`
+                )
+                  .text(
+                    `💳 Click ${formatUzs(activeState.ocrAmount)}`,
+                    `zk_fast:${cleanCode}:CLICK:${activeState.ocrAmount}:0`
+                  )
+                  .row();
+              }
+            }
+            kb.text(`✅ Faqat ID: ${cleanCode}`, `zk_ocr_id:${cleanCode}`);
             await ctx.reply(
               `✅ Rasm qabul qilindi.\n\n🤖 *AI rasmdan topdi:*\n` +
                 `• Zakas ID: \`${cleanCode}\`\n` +
@@ -399,7 +429,7 @@ export function createParcelRecordHandlers(
                     ? `• Yorliqdagi narx: ${formatUzs(activeState.ocrRawAmount)}\n• 🚚 Yetkazib berish: -25 000 so‘m\n• *Sof summa: ${formatUzs(activeState.ocrAmount!)}*\n`
                     : `• Ko‘ringan summa: ${formatUzs(activeState.ocrAmount!)}\n`
                   : '') +
-                `\nTasdiqlaysizmi yoki boshqa Zakas ID kiriting:`,
+                `\n1 bosishda saqlang yoki ID ni tasdiqlang:`,
               { parse_mode: 'Markdown', reply_markup: kb }
             );
             return;
@@ -591,6 +621,176 @@ export function createParcelRecordHandlers(
     );
   });
 
+  const finalizeZakasRecord = async (
+    ctx: BotContext,
+    params: {
+      parcelCode: string;
+      photoFileId: string;
+      draftId?: string;
+      amountReceived: string;
+      paymentMethod: ParcelRecordPaymentMethod;
+      autoDelivExp?: string;
+      notes?: string;
+    }
+  ) => {
+    const user = ctx.authUser!;
+    const record = params.draftId
+      ? await service.completeDraftRecord(user, {
+          draftId: params.draftId,
+          parcelCode: params.parcelCode,
+          amountReceived: params.amountReceived,
+          paymentMethod: params.paymentMethod,
+          notes: params.notes,
+        })
+      : await service.createParcelRecord(user, {
+          parcelCode: params.parcelCode,
+          photoFileId: params.photoFileId,
+          amountReceived: params.amountReceived,
+          paymentMethod: params.paymentMethod,
+          notes: params.notes,
+        });
+
+    let expLine = '';
+    if (params.autoDelivExp && Number(params.autoDelivExp) > 0 && cashDeps) {
+      const own = await cashDeps.cashService.getOrCreateEmployeeCashAccount(user);
+      await cashDeps.expenseService.recordExpense(user, {
+        amount: params.autoDelivExp,
+        category: 'Yetkazib berish',
+        source: 'BRANCH_CASH',
+        paymentMethod: 'CASH',
+        cashAccountId: own.id,
+        note: `Zakas #${record.parcelCode} yetkazib berish`,
+        receiptFileId: params.photoFileId,
+      });
+      expLine = `\n• 🧾 Xarajatga yozildi: -${formatUzs(params.autoDelivExp)} (Yetkazib berish, rasm bilan)`;
+    }
+
+    let cashLine = '';
+    if ((record.paymentMethod === 'CASH' || Boolean(expLine)) && cashDeps) {
+      const expectedStr = await notifyCashBalanceUpdate({
+        api: ctx.api,
+        actor: user,
+        userService: cashDeps.userService,
+        cashService: cashDeps.cashService,
+        actionLabel: `+${formatUzs(record.amountReceived)} (Zakas #${record.parcelCode})${expLine ? ` / -${formatUzs(params.autoDelivExp!)} xarajat` : ''}`,
+      });
+      if (expectedStr) {
+        cashLine = `\n• 💵 Kassada bo‘lishi kerak: *${expectedStr}*`;
+      }
+    }
+
+    const kb = new InlineKeyboard();
+    if (record.paymentMethod === 'CLICK' && record.paymentId) {
+      kb.text('📸 Click cheki rasmini yuklash', `clk_photo:${record.paymentId}`).row();
+    }
+    kb.text('↩️ Bekor qilish (Xato)', `zk_cancel:${record.parcelCode}`);
+
+    await ctx.reply(
+      `✅ *Zakas muvaffaqiyatli ro‘yxatga olindi!*\n\n` +
+        `• Zakas ID: \`${record.parcelCode}\`\n` +
+        `• Summa: ${formatUzs(record.amountReceived)}\n` +
+        `• To‘lov turi: ${record.paymentMethod}\n` +
+        (params.notes ? `• Izoh: ${record.notes}\n` : '') +
+        `• Xodim: ${user.fullName}` +
+        expLine +
+        cashLine,
+      { parse_mode: 'Markdown', reply_markup: kb }
+    );
+  };
+
+  composer.callbackQuery(/^zk_fast:([^:]+):(CASH|CLICK):(\d+(?:\.\d{1,2})?):(\d+(?:\.\d{1,2})?)$/, async (ctx) => {
+    const state = getWizard(ctx.from.id);
+    if (!state || !state.photoFileId) {
+      await ctx.answerCallbackQuery({ text: 'Jarayon eskirgan. Rasmni qayta yuboring.', show_alert: true });
+      return;
+    }
+    const [, parcelCode, method, amountReceived, delivExp] = ctx.match;
+    const user = ctx.authUser!;
+    try {
+      const dup = await service.checkDuplicate(user, parcelCode!);
+      if (dup.isDuplicate) {
+        await ctx.answerCallbackQuery({ text: 'Bu zakas ID avval kiritilgan!', show_alert: true });
+        await ctx.reply('⚠️ Bu zakas ID avval ro‘yxatga olingan.');
+        return;
+      }
+      const snapshot = {
+        photoFileId: state.photoFileId,
+        draftId: state.draftId,
+      };
+      zakasWizardMap.delete(ctx.from.id);
+      await ctx.answerCallbackQuery({ text: 'Saqlandi!' });
+      await finalizeZakasRecord(ctx, {
+        parcelCode: parcelCode!,
+        photoFileId: snapshot.photoFileId,
+        draftId: snapshot.draftId,
+        amountReceived: amountReceived!,
+        paymentMethod: method as ParcelRecordPaymentMethod,
+        autoDelivExp: Number(delivExp) > 0 ? delivExp : undefined,
+      });
+    } catch (err) {
+      zakasWizardMap.delete(ctx.from.id);
+      await ctx.answerCallbackQuery({ text: 'Xatolik', show_alert: true });
+      await ctx.reply(formatError(err));
+    }
+  });
+
+  composer.callbackQuery(/^zk_cancel:(.+)$/, async (ctx) => {
+    const parcelCode = ctx.match[1]!;
+    try {
+      const cancelled = await service.cancelParcelRecord(ctx.authUser!, parcelCode);
+      await ctx.answerCallbackQuery({ text: 'Bekor qilindi!' });
+      await ctx.reply(
+        `↩️ *Zakas #${cancelled.parcelCode} bekor qilindi!*\n` +
+          `• To‘lov kassadan/Clickdan qaytarildi (tarixda saqlandi).`,
+        { parse_mode: 'Markdown' }
+      );
+    } catch (err) {
+      await ctx.answerCallbackQuery({ text: 'Xatolik', show_alert: true });
+      await ctx.reply(formatError(err));
+    }
+  });
+
+  const sendZakasSearchResult = async (ctx: BotContext, code: string) => {
+    const user = ctx.authUser!;
+    const rec = await service.findByCode(user, code);
+    if (!rec) {
+      await ctx.reply(`❌ \`${code.toUpperCase()}\` Zakas ID topilmadi.`, { parse_mode: 'Markdown' });
+      return;
+    }
+    const kb = new InlineKeyboard();
+    if (rec.status !== 'CANCELLED' && (user.role === 'ADMIN' || rec.employeeId === user.id)) {
+      kb.text('↩️ Bekor qilish (Xato)', `zk_cancel:${rec.parcelCode}`).row();
+    }
+    if (user.role === 'ADMIN') {
+      kb.text('✏️ To‘lovni tuzatish (Admin)', `zk_corr_start:${rec.parcelCode}`);
+    }
+    await ctx.replyWithPhoto(rec.photoFileId, {
+      caption:
+        `📦 Zakas ID: ${rec.parcelCode}\n` +
+        `👤 Xodim: ${rec.employeeName ?? 'Xodim'}\n` +
+        `💰 Summa: ${formatUzs(rec.amountReceived)} (${rec.paymentMethod})\n` +
+        `📌 Holat: ${rec.status}\n` +
+        `🕒 Sana: ${rec.createdAt.toLocaleString()}` +
+        (rec.notes ? `\n📝 Izoh: ${rec.notes}` : ''),
+      reply_markup: kb.inline_keyboard.length > 0 ? kb : undefined,
+    });
+  };
+
+  composer.command('find', async (ctx) => {
+    const arg = (ctx.match ?? '').trim();
+    if (!arg) {
+      await ctx.reply('🔎 Qidirish uchun ID yozing. Masalan: `/find 1232402`', {
+        parse_mode: 'Markdown',
+      });
+      return;
+    }
+    try {
+      await sendZakasSearchResult(ctx, arg);
+    } catch (err) {
+      await ctx.reply(formatError(err));
+    }
+  });
+
   // 5-qadam: Izohsiz saqlash
   composer.callbackQuery('zk_skip_notes', async (ctx) => {
     const state = getWizard(ctx.from.id);
@@ -599,74 +799,19 @@ export function createParcelRecordHandlers(
       return;
     }
 
-    const user = ctx.authUser!;
+    const snapshot = {
+      parcelCode: state.parcelCode!,
+      photoFileId: state.photoFileId!,
+      draftId: state.draftId,
+      amountReceived: state.amountReceived!,
+      paymentMethod: state.paymentMethod!,
+      autoDelivExp: state.autoDeliveryExpenseAmount,
+    };
+    zakasWizardMap.delete(ctx.from.id);
     try {
-      const record = state.draftId
-        ? await service.completeDraftRecord(user, {
-            draftId: state.draftId,
-            parcelCode: state.parcelCode!,
-            amountReceived: state.amountReceived!,
-            paymentMethod: state.paymentMethod!,
-          })
-        : await service.createParcelRecord(user, {
-            parcelCode: state.parcelCode!,
-            photoFileId: state.photoFileId!,
-            amountReceived: state.amountReceived!,
-            paymentMethod: state.paymentMethod!,
-          });
-      const autoDelivExp = state.autoDeliveryExpenseAmount;
-      const photoForExp = state.photoFileId;
-      zakasWizardMap.delete(ctx.from.id);
-
-      let expLine = '';
-      if (autoDelivExp && Number(autoDelivExp) > 0 && cashDeps) {
-        const own = await cashDeps.cashService.getOrCreateEmployeeCashAccount(user);
-        await cashDeps.expenseService.recordExpense(user, {
-          amount: autoDelivExp,
-          category: 'Yetkazib berish',
-          source: 'BRANCH_CASH',
-          paymentMethod: 'CASH',
-          cashAccountId: own.id,
-          note: `Zakas #${record.parcelCode} yetkazib berish`,
-          receiptFileId: photoForExp,
-        });
-        expLine = `\n• 🧾 Xarajatga yozildi: -${formatUzs(autoDelivExp)} (Yetkazib berish, rasm bilan)`;
-      }
-
-      let cashLine = '';
-      if ((record.paymentMethod === 'CASH' || Boolean(expLine)) && cashDeps) {
-        const expectedStr = await notifyCashBalanceUpdate({
-          api: ctx.api,
-          actor: user,
-          userService: cashDeps.userService,
-          cashService: cashDeps.cashService,
-          actionLabel: `+${formatUzs(record.amountReceived)} (Zakas #${record.parcelCode})${expLine ? ` / -${formatUzs(autoDelivExp!)} xarajat` : ''}`,
-        });
-        if (expectedStr) {
-          cashLine = `\n• 💵 Kassada bo‘lishi kerak: *${expectedStr}*`;
-        }
-      }
-
       await ctx.answerCallbackQuery({ text: 'Saqlandi!' });
-      await ctx.reply(
-        `✅ *Zakas muvaffaqiyatli ro‘yxatga olindi!*\n\n` +
-          `• Zakas ID: \`${record.parcelCode}\`\n` +
-          `• Summa: ${formatUzs(record.amountReceived)}\n` +
-          `• To‘lov turi: ${record.paymentMethod}\n` +
-          `• Xodim: ${user.fullName}` +
-          expLine +
-          cashLine,
-        {
-          parse_mode: 'Markdown',
-          reply_markup:
-            record.paymentMethod === 'CLICK' && record.paymentId
-              ? new InlineKeyboard().text('📸 Click cheki rasmini yuklash', `clk_photo:${record.paymentId}`)
-              : undefined,
-        }
-      );
+      await finalizeZakasRecord(ctx, snapshot);
     } catch (err) {
-      zakasWizardMap.delete(ctx.from.id);
-      await ctx.answerCallbackQuery({ text: 'Xatolik', show_alert: true });
       await ctx.reply(formatError(err));
     }
   });
@@ -728,39 +873,29 @@ export function createParcelRecordHandlers(
     }
   });
 
-  // Matnli qadamlar (2, 3, 5-qadamlar)
+  // Matnli qadamlar (2, 3, 5-qadamlar) + bo'sh holatda ID bo'yicha tezkor qidirish
   composer.on('message:text', async (ctx, next) => {
     const state = getWizard(ctx.from.id);
+    const text = ctx.message.text.trim();
     if (!state) {
+      if (/^\d{5,12}$/.test(text) || /^ZK-[A-Z0-9-]+$/i.test(text)) {
+        try {
+          await sendZakasSearchResult(ctx, text);
+          return;
+        } catch {
+          // Fall through if error
+        }
+      }
       await next();
       return;
     }
 
     const user = ctx.authUser!;
-    const text = ctx.message.text.trim();
 
     if (state.step === 'WAIT_SEARCH_CODE') {
       try {
-        const rec = await service.findByCode(user, text);
         zakasWizardMap.delete(ctx.from.id);
-        if (!rec) {
-          await ctx.reply('❌ Bunday Zakas ID topilmadi.');
-          return;
-        }
-        const kb =
-          user.role === 'ADMIN'
-            ? new InlineKeyboard().text('✏️ To‘lovni tuzatish (Admin)', `zk_corr_start:${rec.parcelCode}`)
-            : undefined;
-        await ctx.replyWithPhoto(rec.photoFileId, {
-          caption:
-            `📦 Zakas ID: ${rec.parcelCode}\n` +
-            `👤 Xodim: ${rec.employeeName ?? 'Xodim'}\n` +
-            `💰 Summa: ${formatUzs(rec.amountReceived)} (${rec.paymentMethod})\n` +
-            `📌 Holat: ${rec.status}\n` +
-            `🕒 Sana: ${rec.createdAt.toLocaleString()}` +
-            (rec.notes ? `\n📝 Izoh: ${rec.notes}` : ''),
-          reply_markup: kb,
-        });
+        await sendZakasSearchResult(ctx, text);
       } catch (err) {
         await ctx.reply(formatError(err));
       }
@@ -903,74 +1038,19 @@ export function createParcelRecordHandlers(
     }
 
     if (state.step === 'WAIT_NOTES') {
+      const snapshot = {
+        parcelCode: state.parcelCode!,
+        photoFileId: state.photoFileId!,
+        draftId: state.draftId,
+        amountReceived: state.amountReceived!,
+        paymentMethod: state.paymentMethod!,
+        autoDelivExp: state.autoDeliveryExpenseAmount,
+        notes: text,
+      };
+      zakasWizardMap.delete(ctx.from.id);
       try {
-        const record = state.draftId
-          ? await service.completeDraftRecord(user, {
-              draftId: state.draftId,
-              parcelCode: state.parcelCode!,
-              amountReceived: state.amountReceived!,
-              paymentMethod: state.paymentMethod!,
-              notes: text,
-            })
-          : await service.createParcelRecord(user, {
-              parcelCode: state.parcelCode!,
-              photoFileId: state.photoFileId!,
-              amountReceived: state.amountReceived!,
-              paymentMethod: state.paymentMethod!,
-              notes: text,
-            });
-        const autoDelivExp = state.autoDeliveryExpenseAmount;
-        const photoForExp = state.photoFileId;
-        zakasWizardMap.delete(ctx.from.id);
-
-        let expLine = '';
-        if (autoDelivExp && Number(autoDelivExp) > 0 && cashDeps) {
-          const own = await cashDeps.cashService.getOrCreateEmployeeCashAccount(user);
-          await cashDeps.expenseService.recordExpense(user, {
-            amount: autoDelivExp,
-            category: 'Yetkazib berish',
-            source: 'BRANCH_CASH',
-            paymentMethod: 'CASH',
-            cashAccountId: own.id,
-            note: `Zakas #${record.parcelCode} yetkazib berish`,
-            receiptFileId: photoForExp,
-          });
-          expLine = `\n• 🧾 Xarajatga yozildi: -${formatUzs(autoDelivExp)} (Yetkazib berish, rasm bilan)`;
-        }
-
-        let cashLine = '';
-        if ((record.paymentMethod === 'CASH' || Boolean(expLine)) && cashDeps) {
-          const expectedStr = await notifyCashBalanceUpdate({
-            api: ctx.api,
-            actor: user,
-            userService: cashDeps.userService,
-            cashService: cashDeps.cashService,
-            actionLabel: `+${formatUzs(record.amountReceived)} (Zakas #${record.parcelCode})${expLine ? ` / -${formatUzs(autoDelivExp!)} xarajat` : ''}`,
-          });
-          if (expectedStr) {
-            cashLine = `\n• 💵 Kassada bo‘lishi kerak: *${expectedStr}*`;
-          }
-        }
-
-        await ctx.reply(
-          `✅ *Zakas muvaffaqiyatli ro‘yxatga olindi!*\n\n` +
-            `• Zakas ID: \`${record.parcelCode}\`\n` +
-            `• Summa: ${formatUzs(record.amountReceived)}\n` +
-            `• To‘lov turi: ${record.paymentMethod}\n` +
-            `• Izoh: ${record.notes ?? '—'}\n` +
-            `• Xodim: ${user.fullName}` +
-            expLine +
-            cashLine,
-          {
-            parse_mode: 'Markdown',
-            reply_markup:
-              record.paymentMethod === 'CLICK' && record.paymentId
-                ? new InlineKeyboard().text('📸 Click cheki rasmini yuklash', `clk_photo:${record.paymentId}`)
-                : undefined,
-          }
-        );
+        await finalizeZakasRecord(ctx, snapshot);
       } catch (err) {
-        zakasWizardMap.delete(ctx.from.id);
         await ctx.reply(formatError(err));
       }
       return;
