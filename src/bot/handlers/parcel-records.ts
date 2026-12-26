@@ -394,18 +394,21 @@ export function createParcelRecordHandlers(
             if (activeState.ocrAmount && cleanCode.length <= 24) {
               if (activeState.ocrHasDelivery && Number(activeState.ocrRawAmount) >= 25000) {
                 kb.text(
-                  `🚚 Naqd ${formatUzs(activeState.ocrRawAmount!)} (-25k → ${formatUzs(activeState.ocrAmount)})`,
+                  `🚚 Naqd ${formatUzs(activeState.ocrRawAmount!)} (-25k xarajat)`,
                   `zk_fast:${cleanCode}:CASH:${activeState.ocrRawAmount}:25000`
                 )
-                  .row()
                   .text(
-                    `💳 Click ${formatUzs(activeState.ocrRawAmount!)} (-25k → ${formatUzs(activeState.ocrAmount)})`,
+                    `🚚 Click ${formatUzs(activeState.ocrRawAmount!)} (-25k xarajat)`,
                     `zk_fast:${cleanCode}:CLICK:${activeState.ocrRawAmount}:25000`
                   )
                   .row()
                   .text(
-                    `💵 Naqd ${formatUzs(activeState.ocrAmount)} (xarajatsiz)`,
+                    `🏃 Naqd ${formatUzs(activeState.ocrAmount)} (O‘zi olib ketdi)`,
                     `zk_fast:${cleanCode}:CASH:${activeState.ocrAmount}:0`
+                  )
+                  .text(
+                    `🏃 Click ${formatUzs(activeState.ocrAmount)} (O‘zi olib ketdi)`,
+                    `zk_fast:${cleanCode}:CLICK:${activeState.ocrAmount}:0`
                   )
                   .row();
               } else {
@@ -426,7 +429,7 @@ export function createParcelRecordHandlers(
                 `• Zakas ID: \`${cleanCode}\`\n` +
                 (activeState.ocrRawAmount
                   ? activeState.ocrHasDelivery && Number(activeState.ocrRawAmount) >= 25000
-                    ? `• Yorliqdagi narx: ${formatUzs(activeState.ocrRawAmount)}\n• 🚚 Yetkazib berish: -25 000 so‘m\n• *Sof summa: ${formatUzs(activeState.ocrAmount!)}*\n`
+                    ? `• Yorliqdagi narx: ${formatUzs(activeState.ocrRawAmount)}\n• 🚚 Yetkazib berish: -25 000 so‘m\n• 🏃 *O‘zi olib ketdi (25k kam): ${formatUzs(activeState.ocrAmount!)}*\n`
                     : `• Ko‘ringan summa: ${formatUzs(activeState.ocrAmount!)}\n`
                   : '') +
                 `\n1 bosishda saqlang yoki ID ni tasdiqlang:`,
@@ -519,7 +522,7 @@ export function createParcelRecordHandlers(
         }
         const label =
           state.ocrHasDelivery && state.ocrRawAmount && Number(state.ocrRawAmount) >= 25000
-            ? `🤖 ${formatUzs(state.ocrAmount)} (xarajatsiz)`
+            ? `🏃 ${formatUzs(state.ocrAmount)} (O‘zi olib ketdi, xarajatsiz)`
             : `🤖 ${formatUzs(state.ocrAmount)}`;
         kb.text(label, `zk_amt:${state.ocrAmount}`).row();
       }
