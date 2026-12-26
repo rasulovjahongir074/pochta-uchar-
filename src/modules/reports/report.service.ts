@@ -78,27 +78,28 @@ export interface ReportRepository {
   listEmployees(branchId: string): Promise<Array<{ id: string; fullName: string }>>;
 }
 
+import { getDayRange } from '../../accounting/closing/daily-closing.service';
+
 export function getPeriodRange(
   period: 'DAILY' | 'WEEKLY' | 'MONTHLY',
   now: Date = new Date()
 ): { from: Date; to: Date; label: string } {
-  const to = new Date(
-    Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate(), 23, 59, 59, 999)
-  );
-
   if (period === 'DAILY') {
-    const from = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
+    const { from, to } = getDayRange(now);
     return { from, to, label: 'Bugungi hisobot' };
   }
 
+  const { to } = getDayRange(now);
+
   if (period === 'WEEKLY') {
-    const from = new Date(
-      Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() - 6)
-    );
+    const sevenDaysAgo = new Date(now.getTime() - 6 * 24 * 60 * 60 * 1000);
+    const { from } = getDayRange(sevenDaysAgo);
     return { from, to, label: 'Haftalik hisobot (7 kun)' };
   }
 
-  const from = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
+  const t = new Date(now.getTime() + 5 * 60 * 60 * 1000);
+  const monthStartUtc = Date.UTC(t.getUTCFullYear(), t.getUTCMonth(), 1);
+  const from = new Date(monthStartUtc - 5 * 60 * 60 * 1000);
   return { from, to, label: 'Oylik hisobot' };
 }
 
@@ -170,8 +171,13 @@ export class ReportService {
     }
 
     const cashAccounts: BranchFinancialReport['cashAccounts'] = [];
+    const cashRange = period === 'DAILY' ? { from, to } : undefined;
     for (const acc of accessibleAccounts) {
-      const { balance } = await this.cashService.getAccountBalanceSummary(actor, acc.id);
+      const { balance } = await this.cashService.getAccountBalanceSummary(
+        actor,
+        acc.id,
+        cashRange
+      );
       cashAccounts.push({
         accountId: acc.id,
         name: acc.name,

@@ -95,12 +95,21 @@ export interface DailyClosingRepository {
   listByBranchAndDate(branchId: string, closingDate: Date): Promise<DailyClosingDTO[]>;
 }
 
+const TASHKENT_OFFSET_MS = 5 * 60 * 60 * 1000;
+
 export function normalizeClosingDate(date: Date = new Date()): Date {
-  return new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate()));
+  const t = new Date(date.getTime() + TASHKENT_OFFSET_MS);
+  return new Date(Date.UTC(t.getUTCFullYear(), t.getUTCMonth(), t.getUTCDate()));
 }
 
-export function getDayRange(date: Date): { from: Date; to: Date } {
-  const from = normalizeClosingDate(date);
+export function getDayRange(date: Date = new Date()): { from: Date; to: Date } {
+  const t = new Date(date.getTime() + TASHKENT_OFFSET_MS);
+  const tashkentMidnightUtc = Date.UTC(
+    t.getUTCFullYear(),
+    t.getUTCMonth(),
+    t.getUTCDate()
+  );
+  const from = new Date(tashkentMidnightUtc - TASHKENT_OFFSET_MS);
   const to = new Date(from.getTime() + 24 * 60 * 60 * 1000 - 1);
   return { from, to };
 }

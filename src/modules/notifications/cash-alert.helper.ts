@@ -3,6 +3,7 @@ import { AuthUser } from '../../types/bot';
 import { CashService } from '../cash/cash.service';
 import { UserService } from '../users/user.service';
 import { formatUzs } from '../../accounting/calculations/money';
+import { getDayRange } from '../../accounting/closing/daily-closing.service';
 import { getLogger } from '../../utils/logger';
 
 export async function notifyCashBalanceUpdate(params: {
@@ -22,7 +23,8 @@ export async function notifyCashBalanceUpdate(params: {
 
     const { account: accInfo, balance } = await cashService.getAccountBalanceSummary(
       actor,
-      account.id
+      account.id,
+      getDayRange(new Date())
     );
 
     const summaryLines = [

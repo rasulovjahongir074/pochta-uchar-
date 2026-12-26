@@ -1,7 +1,11 @@
-import { Api } from 'grammy';
+import { Api, InlineKeyboard } from 'grammy';
 import { PrismaClient } from '@prisma/client';
 import { ReportService } from '../reports/report.service';
-import { normalizeClosingDate } from '../../accounting/closing/daily-closing.service';
+import {
+  DailyClosingService,
+  normalizeClosingDate,
+} from '../../accounting/closing/daily-closing.service';
+import { CashService } from '../cash/cash.service';
 import { formatUzs } from '../../accounting/calculations/money';
 import { getLogger } from '../../utils/logger';
 import { AuthUser } from '../../types/bot';
@@ -10,7 +14,9 @@ export interface SchedulerDeps {
   prisma: PrismaClient;
   api: Api;
   reportService: ReportService;
-  reminderHourTashkent?: number; // default 20 (20:00)
+  dailyClosingService?: DailyClosingService;
+  cashService?: CashService;
+  autoCloseHourTashkent?: number; // default 20 (20:00)
   summaryHourTashkent?: number; // default 21 (21:00)
 }
 
@@ -27,13 +33,13 @@ export function getTashkentDateParts(now: Date = new Date()): {
 
 export class DailyReminderScheduler {
   private timer: NodeJS.Timeout | null = null;
-  private lastReminderDate: string | null = null;
+  private lastAutoCloseDate: string | null = null;
   private lastSummaryDate: string | null = null;
-  private readonly reminderHour: number;
+  private readonly autoCloseHour: number;
   private readonly summaryHour: number;
 
   constructor(private readonly deps: SchedulerDeps) {
-    this.reminderHour = deps.reminderHourTashkent ?? 20;
+    this.autoCloseHour = deps.autoCloseHourTashkent ?? 20;
     this.summaryHour = deps.summaryHourTashkent ?? 21;
   }
 
@@ -56,9 +62,9 @@ export class DailyReminderScheduler {
     const { dateKey, hour } = getTashkentDateParts(now);
 
     try {
-      if (hour >= this.reminderHour && this.lastReminderDate !== dateKey) {
-        this.lastReminderDate = dateKey;
-        await this.sendUnclosedCashReminders(now);
+      if (hour >= this.autoCloseHour && this.lastAutoCloseDate !== dateKey) {
+        this.lastAutoCloseDate = dateKey;
+        await this.autoCloseUnclosedRegisters(now);
       }
 
       if (hour >= this.summaryHour && this.lastSummaryDate !== dateKey) {
@@ -70,35 +76,95 @@ export class DailyReminderScheduler {
     }
   }
 
-  async sendUnclosedCashReminders(now: Date = new Date()): Promise<number> {
-    const today = normalizeClosingDate(new Date(now.getTime() + 5 * 60 * 60 * 1000));
-    const employees = await this.deps.prisma.user.findMany({
-      where: { isActive: true, role: { code: 'EMPLOYEE' } },
-      include: { cashAccount: true },
+  /**
+   * 20:00 da hali yopilmagan kassalarni avtomatik yopadi va Boshliqqa tasdiqlash uchun yuboradi.
+   */
+  async autoCloseUnclosedRegisters(now: Date = new Date()): Promise<number> {
+    const today = normalizeClosingDate(now);
+    const activeUsers = await this.deps.prisma.user.findMany({
+      where: { isActive: true },
+      include: { role: true, branch: true, cashAccount: true },
     });
 
     const closings = await this.deps.prisma.dailyClosing.findMany({
       where: { closingDate: today },
-      select: { employeeId: true },
+      select: { cashAccountId: true },
     });
-    const closedIds = new Set(closings.map((c) => c.employeeId));
+    const closedAccountIds = new Set(closings.map((c) => c.cashAccountId));
 
-    let sent = 0;
-    for (const emp of employees) {
-      if (closedIds.has(emp.id)) continue;
+    const admins = activeUsers.filter((u) => u.role.code === 'ADMIN');
+    let closedCount = 0;
+
+    for (const u of activeUsers) {
+      if (!u.cashAccount || closedAccountIds.has(u.cashAccount.id)) continue;
+
+      const actor: AuthUser = {
+        id: u.id,
+        telegramId: u.telegramId,
+        fullName: u.fullName,
+        username: u.username,
+        phone: u.phone,
+        role: u.role.code as 'ADMIN' | 'EMPLOYEE',
+        branchId: u.branchId,
+        branchName: u.branch.name,
+        isActive: u.isActive,
+      };
+
+      if (!this.deps.dailyClosingService) continue;
+
       try {
-        await this.deps.api.sendMessage(
-          emp.telegramId.toString(),
-          `⏰ *Kun yakuni eslatmasi*\n\n` +
-            `Bugungi kassangiz hali yopilmagan. Ishni yakunlash uchun *🕒 Kun yakuni* tugmasini bosib, sanalgan pulni kiriting.`,
-          { parse_mode: 'Markdown' }
+        const preview = await this.deps.dailyClosingService.previewClosing(
+          actor,
+          u.cashAccount.id,
+          now
         );
-        sent += 1;
+        const closing = await this.deps.dailyClosingService.submitClosing(actor, {
+          cashAccountId: u.cashAccount.id,
+          actualBalance: preview.expectedBalance,
+          employeeNote: '20:00 avtomatik yopilish',
+          date: now,
+        });
+        closedAccountIds.add(u.cashAccount.id);
+        closedCount += 1;
+
+        const reportText =
+          `🕗 20:00 AVTOMATIK KUN YAKUNI\n` +
+          `👤 Xodim: ${u.fullName}\n` +
+          `📅 Sana: ${closing.closingDate.toISOString().slice(0, 10)}\n\n` +
+          `• Boshlang‘ich: ${formatUzs(closing.openingBalance)}\n` +
+          `• ➕ Naqd tushum: ${formatUzs(closing.cashRevenue)}\n` +
+          `• ➕ Kirimlar: ${formatUzs(closing.cashInflows)}\n` +
+          `• ➖ Xarajatlar: ${formatUzs(closing.cashExpenses)}\n` +
+          `• ➖ O‘tkazmalar: ${formatUzs(closing.transfersOut)}\n` +
+          `💰 KASSADA BO‘LISHI KERAK: ${formatUzs(closing.expectedBalance)}\n` +
+          `💳 Click (kompaniya hisobi): ${formatUzs(closing.clickRevenue)}`;
+
+        try {
+          await this.deps.api.sendMessage(u.telegramId.toString(), reportText);
+        } catch {
+          // Ignore if unreachable
+        }
+
+        const reviewKb = new InlineKeyboard()
+          .text('✅ Qabul qildim', `close_rev:APPROVED:${closing.id}`)
+          .text('❌ Rad etish', `close_rev:REJECTED:${closing.id}`);
+
+        for (const adm of admins) {
+          if (adm.branchId !== u.branchId || adm.telegramId === u.telegramId) continue;
+          try {
+            await this.deps.api.sendMessage(adm.telegramId.toString(), reportText, {
+              reply_markup: reviewKb,
+            });
+          } catch {
+            // Ignore if unreachable
+          }
+        }
       } catch {
-        // Ignore blocked user or unreachable chat
+        // Skip if already closed or error
       }
     }
-    return sent;
+
+    return closedCount;
   }
 
   async sendAdminDailySummaries(now: Date = new Date()): Promise<number> {
@@ -124,13 +190,12 @@ export class DailyReminderScheduler {
         const report = await this.deps.reportService.generateReport(actor, 'DAILY', now);
         await this.deps.api.sendMessage(
           adm.telegramId.toString(),
-          `🌙 *Kunlik avtomatik yakuniy hisobot (${adm.branch.name})*\n\n` +
+          `🌙 Kunlik avtomatik yakuniy hisobot (${adm.branch.name})\n\n` +
             `• Naqd tushum: ${formatUzs(report.revenue.cashGross)}\n` +
             `• Click sof tushumi: ${formatUzs(report.click.netClickRevenue)}\n` +
             `• Xarajatlar: ${formatUzs(report.expenses.total)}\n` +
             `• Yopilgan kassalar: ${report.closings.submittedCount} ta\n` +
-            `• Kamomad / Ortiqcha: ${formatUzs(report.closings.shortageTotal)} / ${formatUzs(report.closings.surplusTotal)}`,
-          { parse_mode: 'Markdown' }
+            `• Kamomad / Ortiqcha: ${formatUzs(report.closings.shortageTotal)} / ${formatUzs(report.closings.surplusTotal)}`
         );
         sent += 1;
       } catch {

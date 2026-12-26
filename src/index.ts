@@ -161,6 +161,8 @@ async function bootstrap(): Promise<void> {
     prisma,
     api: bot.api,
     reportService,
+    dailyClosingService,
+    cashService,
   });
   scheduler.start();
 

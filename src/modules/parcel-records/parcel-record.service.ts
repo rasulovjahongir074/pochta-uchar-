@@ -13,6 +13,7 @@ import {
 } from '../../accounting/calculations/money';
 import { PaymentService } from '../payments/payment.service';
 import { AuditService } from '../users/audit.service';
+import { getDayRange } from '../../accounting/closing/daily-closing.service';
 
 export interface ParcelRecordDTO {
   id: string;
@@ -417,10 +418,7 @@ export class ParcelRecordService {
       throw new Error('FORBIDDEN: Zakaslar hisobotini faqat administrator ko‘ra oladi.');
     }
 
-    const from = new Date(
-      Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate())
-    );
-    const to = new Date(from.getTime() + 24 * 60 * 60 * 1000 - 1);
+    const { from, to } = getDayRange(date);
 
     const [allRecords, duplicateAttempts] = await Promise.all([
       this.repo.listByBranchAndDateRange(actor.branchId, from, to),

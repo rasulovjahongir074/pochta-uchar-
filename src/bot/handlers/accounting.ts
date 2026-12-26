@@ -49,11 +49,16 @@ export function createAccountingHandlers(deps: AccountingHandlerDeps): Composer<
   composer.hears(MENU_LABELS.MY_CASH, async (ctx) => {
     const user = ctx.authUser!;
     try {
+      const todayRange = getDayRange(new Date());
       const accounts = await deps.cashService.listAccessibleAccounts(user);
-      const lines: string[] = ['💵 *Kassa holati*\n'];
+      const lines: string[] = ['💵 *Bugungi kassa holati*\n'];
 
       for (const acc of accounts) {
-        const { balance } = await deps.cashService.getAccountBalanceSummary(user, acc.id);
+        const { balance } = await deps.cashService.getAccountBalanceSummary(
+          user,
+          acc.id,
+          todayRange
+        );
         lines.push(
           `*${acc.name}*`,
           `• Boshlang‘ich: ${formatUzs(balance.openingBalance)}`,
