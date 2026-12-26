@@ -390,6 +390,17 @@ export function createAppServer(deps: AppServerDeps): Server {
           return;
         }
 
+        const expCancelMatch = pathname.match(/^\/api\/admin\/expenses\/([^/]+)\/cancel$/);
+        if (req.method === 'POST' && expCancelMatch) {
+          const updated = await deps.expenseService.cancelExpense(
+            adminActor,
+            expCancelMatch[1]!,
+            'Admin web paneldan bekor qilindi'
+          );
+          sendJson(res, 200, updated);
+          return;
+        }
+
         const expReimburseMatch = pathname.match(/^\/api\/admin\/expenses\/([^/]+)\/reimburse$/);
         if (req.method === 'POST' && expReimburseMatch) {
           const mainCash = await deps.cashService.getBranchMainCashAccount(adminActor.branchId);

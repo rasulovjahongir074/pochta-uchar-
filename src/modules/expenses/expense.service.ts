@@ -68,6 +68,7 @@ export interface ExpenseRepository {
     range?: { from?: Date; to?: Date }
   ): Promise<ExpenseDTO[]>;
   attachReceipt?(expenseId: string, fileId: string): Promise<void>;
+  cancelExpense?(expenseId: string, actorId: string, reason: string): Promise<ExpenseDTO>;
 }
 
 export class ExpenseService {
@@ -206,5 +207,29 @@ export class ExpenseService {
     return actor.role === 'ADMIN'
       ? all
       : all.filter((e) => e.responsibleId === actor.id);
+  }
+
+  async cancelExpense(
+    actor: AuthUser,
+    expenseId: string,
+    reason = 'Xato kiritilgan xarajat bekor qilindi'
+  ): Promise<ExpenseDTO> {
+    const expense = await this.repo.findById(expenseId);
+    if (!expense || expense.branchId !== actor.branchId) {
+      throw new Error('NOT_FOUND: Xarajat topilmadi.');
+    }
+    if (expense.approvalStatus === 'REJECTED') {
+      throw new Error('INVALID_OPERATION: Ushbu xarajat allaqachon bekor qilingan.');
+    }
+    if (expense.approvalStatus === 'REIMBURSED') {
+      throw new Error('INVALID_OPERATION: Qoplab berilgan xarajatni bekor qilib bo‘lmaydi.');
+    }
+    if (actor.role !== 'ADMIN' && expense.responsibleId !== actor.id) {
+      throw new Error('FORBIDDEN: Faqat o‘zingiz kiritgan xarajatni yoki administrator bekor qila oladi.');
+    }
+    if (!this.repo.cancelExpense) {
+      throw new Error('NOT_IMPLEMENTED: cancelExpense qo‘llab-quvvatlanmaydi.');
+    }
+    return this.repo.cancelExpense(expenseId, actor.id, reason.trim() || 'Bekor qilindi');
   }
 }

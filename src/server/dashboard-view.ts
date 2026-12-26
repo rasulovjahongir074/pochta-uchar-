@@ -312,11 +312,12 @@ export function renderDashboardPage(branchName: string): string {
                 <td>\${ex.category} \${ex.note ? '('+ex.note+')' : ''}</td>
                 <td>\${ex.source}</td>
                 <td><b>\${fmt(ex.amount)}</b></td>
-                <td><span class="badge \${ex.approvalStatus==='APPROVED'||ex.approvalStatus==='REIMBURSED'?'b-green':'b-yellow'}">\${ex.approvalStatus}</span></td>
+                <td><span class="badge \${ex.approvalStatus==='APPROVED'||ex.approvalStatus==='REIMBURSED'?'b-green':ex.approvalStatus==='REJECTED'?'b-red':'b-yellow'}">\${ex.approvalStatus==='REJECTED'?'Bekor qilingan':ex.approvalStatus}</span></td>
                 <td>\${ex.attachments && ex.attachments.length > 0 ? \`<button class="btn" onclick="openPhoto('\${ex.attachments[0].fileId}')">🖼 Chek</button>\` : '—'}</td>
                 <td>
                   \${ex.approvalStatus==='PENDING' ? \`<button class="btn btn-green" onclick="apiPost('/api/admin/expenses/\${ex.id}/approve')">Tasdiqlash</button>\` : ''}
                   \${ex.isPersonalDebt ? \`<button class="btn btn-primary" onclick="apiPost('/api/admin/expenses/\${ex.id}/reimburse')">Qoplash</button>\` : ''}
+                  \${ex.approvalStatus!=='REJECTED' && ex.approvalStatus!=='REIMBURSED' ? \`<button class="btn btn-red" onclick="if(confirm('Xarajat bekor qilinsinmi?'))apiPost('/api/admin/expenses/\${ex.id}/cancel')">🗑 Bekor qilish</button>\` : ''}
                 </td>
               </tr>\`).join('')}
           </table>

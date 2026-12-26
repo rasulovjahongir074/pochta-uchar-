@@ -157,6 +157,7 @@ export class ReportService {
     let personalDebtTotal = ZERO;
 
     for (const e of expenses) {
+      if (e.approvalStatus === 'REJECTED') continue;
       const amt = toDecimal(e.amount);
       if (e.source === 'BRANCH_CASH') branchCashTotal = branchCashTotal.plus(amt);
       else if (e.source === 'COMPANY_ACCOUNT') companyAccountTotal = companyAccountTotal.plus(amt);

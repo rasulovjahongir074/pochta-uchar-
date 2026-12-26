@@ -189,4 +189,48 @@ export class PrismaExpenseRepository implements ExpenseRepository {
       data: { expenseId, fileId },
     });
   }
+
+  async cancelExpense(
+    expenseId: string,
+    actorId: string,
+    reason: string
+  ): Promise<ExpenseDTO> {
+    return this.prisma.$transaction(async (tx) => {
+      const existing = await tx.expense.findUnique({ where: { id: expenseId } });
+      if (!existing) {
+        throw new Error('NOT_FOUND: Xarajat topilmadi.');
+      }
+
+      const updated = await tx.expense.update({
+        where: { id: expenseId },
+        data: {
+          approvalStatus: ExpenseApprovalStatus.REJECTED,
+          approvedById: actorId,
+          isPersonalDebt: false,
+          note: `${existing.note ? `${existing.note} | ` : ''}[BEKOR QILINDI: ${reason}]`,
+        },
+        include: { attachments: { select: { id: true, fileId: true } } },
+      });
+
+      const originalCashTx = await tx.cashTransaction.findFirst({
+        where: { expenseId, type: 'EXPENSE_PAYMENT' },
+      });
+      if (originalCashTx) {
+        await tx.cashTransaction.create({
+          data: {
+            branchId: originalCashTx.branchId,
+            cashAccountId: originalCashTx.cashAccountId,
+            createdById: actorId,
+            type: 'CASH_INFLOW',
+            source: 'REVERSAL',
+            amount: originalCashTx.amount,
+            expenseId: existing.id,
+            note: `Xarajat bekor qilindi (${existing.category}): ${reason}`,
+          },
+        });
+      }
+
+      return updated;
+    });
+  }
 }

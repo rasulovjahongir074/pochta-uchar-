@@ -223,7 +223,8 @@ export function createAccountingHandlers(deps: AccountingHandlerDeps): Composer<
       .row()
       .text('👤 Shaxsiy mablag‘imdan', 'exp:EXPENSE_PERSONAL')
       .row()
-      .text('🖼 Bugungi xarajat cheklari', 'exp:photos_today');
+      .text('🖼 Bugungi xarajat cheklari', 'exp:photos_today')
+      .text('🗑 Xarajatni bekor qilish', 'exp:cancel_list');
 
     await ctx.reply(
       `🧾 *Xarajat kiritish*\n\n` +
@@ -290,7 +291,10 @@ export function createAccountingHandlers(deps: AccountingHandlerDeps): Composer<
           `• Summa: ${formatUzs(expense.amount)}\n` +
           `• Manba: Filial kassasi` +
           (expectedStr ? `\n• 💵 Kassada bo‘lishi kerak: *${expectedStr}*` : ''),
-        { parse_mode: 'Markdown' }
+        {
+          parse_mode: 'Markdown',
+          reply_markup: new InlineKeyboard().text('↩️ Bekor qilish (Xato)', `exp_del:${expense.id}`),
+        }
       );
     } catch (err) {
       await ctx.answerCallbackQuery({ text: 'Xatolik', show_alert: true });
@@ -371,6 +375,61 @@ export function createAccountingHandlers(deps: AccountingHandlerDeps): Composer<
       await ctx.reply(
         `✅ *Qarz to‘liq yopildi!* (${updated.title})\n` +
           `• To‘landi: ${formatUzs(payAmount)}` +
+          (expectedStr ? `\n• 💵 Kassada bo‘lishi kerak: *${expectedStr}*` : ''),
+        { parse_mode: 'Markdown' }
+      );
+    } catch (err) {
+      await ctx.answerCallbackQuery({ text: 'Xatolik', show_alert: true });
+      await ctx.reply(formatErrorForUser(err));
+    }
+  });
+
+  composer.callbackQuery('exp:cancel_list', async (ctx) => {
+    await ctx.answerCallbackQuery();
+    const range = getDayRange(new Date());
+    const list = await deps.expenseService.listTodayExpenses(
+      ctx.authUser!,
+      range.from,
+      range.to
+    );
+    const active = list.filter(
+      (e) => e.approvalStatus !== 'REJECTED' && e.approvalStatus !== 'REIMBURSED'
+    );
+    if (active.length === 0) {
+      await ctx.reply('Bugun bekor qilish uchun faol xarajat topilmadi.');
+      return;
+    }
+    const kb = new InlineKeyboard();
+    for (const ex of active.slice(0, 10)) {
+      const noteShort = ex.note ? ` (${ex.note.slice(0, 18)})` : '';
+      kb.text(`🗑 ${ex.category} — ${formatUzs(ex.amount)}${noteShort}`, `exp_del:${ex.id}`).row();
+    }
+    await ctx.reply('🗑 *Qaysi xarajatni bekor qilmoqchisiz?*\n_(Kassadagi pul avtomatik qaytariladi)_', {
+      parse_mode: 'Markdown',
+      reply_markup: kb,
+    });
+  });
+
+  composer.callbackQuery(/^exp_del:(.+)$/, async (ctx) => {
+    const expenseId = ctx.match[1]!;
+    const user = ctx.authUser!;
+    try {
+      const cancelled = await deps.expenseService.cancelExpense(user, expenseId);
+      const expectedStr =
+        cancelled.source === 'BRANCH_CASH'
+          ? await notifyCashBalanceUpdate({
+              api: ctx.api,
+              actor: user,
+              userService: deps.userService,
+              cashService: deps.cashService,
+              actionLabel: `+${formatUzs(cancelled.amount)} (Xarajat bekor qilindi: ${cancelled.category})`,
+            })
+          : null;
+      await ctx.answerCallbackQuery({ text: 'Xarajat bekor qilindi!' });
+      await ctx.reply(
+        `↩️ *Xarajat bekor qilindi!*\n` +
+          `• Turi: ${cancelled.category}\n` +
+          `• Summa: ${formatUzs(cancelled.amount)} (kassaga qaytarildi)` +
           (expectedStr ? `\n• 💵 Kassada bo‘lishi kerak: *${expectedStr}*` : ''),
         { parse_mode: 'Markdown' }
       );
