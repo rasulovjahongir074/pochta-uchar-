@@ -29,7 +29,7 @@ export async function notifyCashBalanceUpdate(params: {
 
     const inflows = balance.cashInflows.plus(balance.transfersIn);
     const summaryLines = [
-      `💰 *KASSADA BOR PUL: ${formatUzs(balance.expectedBalance)}*`,
+      `💰 *KASSADA BO‘LISHI KERAK: ${formatUzs(balance.expectedBalance)}*`,
       `━━━━━━━━━━━━━━━━━━`,
       `👤 Xodim: *${actor.fullName}*`,
       `📌 Amal: ${actionLabel}`,

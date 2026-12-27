@@ -93,11 +93,11 @@ export function createAccountingHandlers(deps: AccountingHandlerDeps): Composer<
         if (balance.transfersOut.gt(ZERO)) {
           accountLines.push(`• O‘tkazmalar (chiqim): ${formatUzs(balance.transfersOut)}`);
         }
-        accountLines.push(`• *Kassada qoldiq:* ${formatUzs(balance.expectedBalance)}`);
+        accountLines.push(`• *Kassada bo‘lishi kerak:* ${formatUzs(balance.expectedBalance)}`);
       }
 
       const lines: string[] = [
-        `💰 *KASSADA HOZIR BOR PUL: ${formatUzs(totalCash)}*`,
+        `💰 *KASSADA BO‘LISHI KERAK: ${formatUzs(totalCash)}*`,
         ...accountLines,
       ];
 

@@ -8,7 +8,7 @@ function formatReportText(report: BranchFinancialReport): string {
   const totalCash = report.cashAccounts.reduce((s, a) => s.plus(a.expectedBalance), ZERO);
   const lines: string[] = [
     `📊 *${report.periodLabel}*`,
-    `💰 *KASSADA BOR PUL: ${formatUzs(totalCash)}*\n`,
+    `💰 *KASSADA BO‘LISHI KERAK: ${formatUzs(totalCash)}*\n`,
     `💵 *Tushumlar:*`,
     `• Naqd jami: ${formatUzs(report.revenue.cashGross)}`,
     `• Click (sof tushum): ${formatUzs(report.click.netClickRevenue)}\n`,
