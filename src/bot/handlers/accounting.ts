@@ -691,20 +691,32 @@ export function createAccountingHandlers(deps: AccountingHandlerDeps): Composer<
         `close:${own.id}`
       );
 
-      await ctx.reply(
-        `🕒 *Kun yakuni (oldindan hisob-kitob)*\n\n` +
-          `• Boshlang‘ich qoldiq: ${formatUzs(preview.openingBalance)}\n` +
-          `• Naqd tushum: ${formatUzs(preview.cashRevenue)}\n` +
-          `• Click tushumi: ${formatUzs(preview.clickRevenue)}\n` +
-          `• Kirimlar: ${formatUzs(preview.cashInflows)}\n` +
-          `• Xarajatlar: ${formatUzs(preview.cashExpenses)}\n` +
-          `• O‘tkazmalar: ${formatUzs(preview.transfersOut)}\n` +
-          `• Qaytarishlar: ${formatUzs(preview.refundsOut)}\n` +
-          `• Posilka COD: ${formatUzs(preview.parcelCodTotal)}\n` +
-          `• Xizmat daromadi: ${formatUzs(preview.serviceIncome)}\n` +
-          `• *Kutilayotgan naqd qoldiq:* ${formatUzs(preview.expectedBalance)}`,
-        { parse_mode: 'Markdown', reply_markup: kb }
-      );
+      const previewLines: string[] = [
+        `💰 *KASSADA BO‘LISHI KERAK: ${formatUzs(preview.expectedBalance)}*\n`,
+        `🕒 *Kun yakuni (oldindan hisob-kitob)*`,
+      ];
+      if (preview.openingBalance.gt(ZERO)) {
+        previewLines.push(`• Boshlang‘ich qoldiq: ${formatUzs(preview.openingBalance)}`);
+      }
+      previewLines.push(`• ➕ Naqd tushum: ${formatUzs(preview.cashRevenue)}`);
+      if (preview.cashInflows.gt(ZERO)) {
+        previewLines.push(`• ➕ Kirimlar: ${formatUzs(preview.cashInflows)}`);
+      }
+      if (preview.cashExpenses.gt(ZERO)) {
+        previewLines.push(`• ➖ Xarajatlar: ${formatUzs(preview.cashExpenses)}`);
+      }
+      if (preview.transfersOut.gt(ZERO)) {
+        previewLines.push(`• ➖ O‘tkazmalar: ${formatUzs(preview.transfersOut)}`);
+      }
+      if (preview.refundsOut.gt(ZERO)) {
+        previewLines.push(`• ➖ Qaytarishlar: ${formatUzs(preview.refundsOut)}`);
+      }
+      previewLines.push(`• 💳 Click tushumi: ${formatUzs(preview.clickRevenue)}`);
+
+      await ctx.reply(previewLines.join('\n'), {
+        parse_mode: 'Markdown',
+        reply_markup: kb,
+      });
     } catch (err) {
       await ctx.reply(formatErrorForUser(err));
     }
@@ -1123,23 +1135,34 @@ export function createAccountingHandlers(deps: AccountingHandlerDeps): Composer<
             ? `ℹ️ Ortiqcha pul: ${formatUzs(closing.surplusAmount)}`
             : `✅ To‘g‘ri chiqdi (farq: 0 so‘m)`;
 
-        const bossReportText =
-          `📋 *KUNLIK KASSA HISOBOTI*\n` +
-          `👤 Xodim: *${user.fullName}*\n` +
-          `📅 Sana: ${closing.closingDate.toISOString().slice(0, 10)}\n\n` +
-          `• Boshlang‘ich qoldiq: ${formatUzs(closing.openingBalance)}\n` +
-          `• ➕ Naqd tushum: ${formatUzs(closing.cashRevenue)}\n` +
-          `• ➕ Kirimlar: ${formatUzs(closing.cashInflows)}\n` +
-          `• ➖ Naqd xarajatlar: ${formatUzs(closing.cashExpenses)}\n` +
-          `• ➖ Qaytarishlar: ${formatUzs(closing.refundsOut)}\n` +
-          `• ➖ Topshirilgan/o‘tkazilgan: ${formatUzs(closing.transfersOut)}\n\n` +
-          `💰 *KASSADA BO‘LISHI KERAK:* ${formatUzs(closing.expectedBalance)}\n` +
-          `💵 *SANALGAN AMALDAGI PUL:* ${formatUzs(closing.actualBalance)}\n` +
-          `⚖️ *NATIJA:* ${diffText}\n\n` +
-          `💳 Click tushumi (kompaniya hisobida): ${formatUzs(closing.clickRevenue)}\n` +
-          `📦 Posilka COD jami: ${formatUzs(closing.parcelCodTotal)}\n` +
-          `💼 Xizmat daromadi: ${formatUzs(closing.serviceIncome)}` +
-          (closing.employeeNote ? `\n📝 Izoh: ${closing.employeeNote}` : '');
+        const bossLines: string[] = [
+          `💰 *KASSADA BO‘LISHI KERAK: ${formatUzs(closing.expectedBalance)}*`,
+          `💵 *SANALGAN AMALDAGI PUL: ${formatUzs(closing.actualBalance)}*`,
+          `⚖️ *NATIJA:* ${diffText}\n`,
+          `📋 *KUNLIK KASSA HISOBOTI* (${closing.closingDate.toISOString().slice(0, 10)})`,
+          `👤 Xodim: *${user.fullName}*`,
+        ];
+        if (closing.openingBalance.gt(ZERO)) {
+          bossLines.push(`• Boshlang‘ich qoldiq: ${formatUzs(closing.openingBalance)}`);
+        }
+        bossLines.push(`• ➕ Naqd tushum: ${formatUzs(closing.cashRevenue)}`);
+        if (closing.cashInflows.gt(ZERO)) {
+          bossLines.push(`• ➕ Kirimlar: ${formatUzs(closing.cashInflows)}`);
+        }
+        if (closing.cashExpenses.gt(ZERO)) {
+          bossLines.push(`• ➖ Naqd xarajatlar: ${formatUzs(closing.cashExpenses)}`);
+        }
+        if (closing.refundsOut.gt(ZERO)) {
+          bossLines.push(`• ➖ Qaytarishlar: ${formatUzs(closing.refundsOut)}`);
+        }
+        if (closing.transfersOut.gt(ZERO)) {
+          bossLines.push(`• ➖ Topshirilgan/o‘tkazilgan: ${formatUzs(closing.transfersOut)}`);
+        }
+        bossLines.push(`• 💳 Click tushumi (kompaniya hisobida): ${formatUzs(closing.clickRevenue)}`);
+        if (closing.employeeNote) {
+          bossLines.push(`📝 Izoh: ${closing.employeeNote}`);
+        }
+        const bossReportText = bossLines.join('\n');
 
         await ctx.reply(
           `${bossReportText}\n\n_Ushbu hisobotni boshliqqa uzatishingiz mumkin. Administratorlarga ham yuborildi._`,

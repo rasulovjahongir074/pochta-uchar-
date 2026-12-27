@@ -187,17 +187,24 @@ export class DailyReminderScheduler {
         closedAccountIds.add(u.cashAccount.id);
         closedCount += 1;
 
-        const reportText =
-          `🕗 20:00 AVTOMATIK KUN YAKUNI\n` +
-          `👤 Xodim: ${u.fullName}\n` +
-          `📅 Sana: ${closing.closingDate.toISOString().slice(0, 10)}\n\n` +
-          `• Boshlang‘ich: ${formatUzs(closing.openingBalance)}\n` +
-          `• ➕ Naqd tushum: ${formatUzs(closing.cashRevenue)}\n` +
-          `• ➕ Kirimlar: ${formatUzs(closing.cashInflows)}\n` +
-          `• ➖ Xarajatlar: ${formatUzs(closing.cashExpenses)}\n` +
-          `• ➖ O‘tkazmalar: ${formatUzs(closing.transfersOut)}\n` +
-          `💰 KASSADA BO‘LISHI KERAK: ${formatUzs(closing.expectedBalance)}\n` +
-          `💳 Click (kompaniya hisobi): ${formatUzs(closing.clickRevenue)}`;
+        const reportLines = [
+          `💰 KASSADA BO‘LISHI KERAK: ${formatUzs(closing.expectedBalance)}`,
+          `🕗 20:00 AVTOMATIK KUN YAKUNI (${closing.closingDate.toISOString().slice(0, 10)})`,
+          `👤 Xodim: ${u.fullName}`,
+          ...(closing.openingBalance.gt(0)
+            ? [`• Boshlang‘ich: ${formatUzs(closing.openingBalance)}`]
+            : []),
+          `• ➕ Naqd tushum: ${formatUzs(closing.cashRevenue)}`,
+          ...(closing.cashInflows.gt(0) ? [`• ➕ Kirimlar: ${formatUzs(closing.cashInflows)}`] : []),
+          ...(closing.cashExpenses.gt(0)
+            ? [`• ➖ Xarajatlar: ${formatUzs(closing.cashExpenses)}`]
+            : []),
+          ...(closing.transfersOut.gt(0)
+            ? [`• ➖ O‘tkazmalar: ${formatUzs(closing.transfersOut)}`]
+            : []),
+          `• 💳 Click (kompaniya hisobi): ${formatUzs(closing.clickRevenue)}`,
+        ];
+        const reportText = reportLines.join('\n');
 
         try {
           await this.deps.api.sendMessage(u.telegramId.toString(), reportText);
