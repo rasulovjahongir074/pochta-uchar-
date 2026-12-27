@@ -438,6 +438,11 @@ export function createParcelRecordHandlers(
                     `🏃 Click ${netShort} (O‘zi olib ketdi)`,
                     `zk_fast:${cleanCode}:CLICK:${activeState.ocrAmount}:0:SELF`
                   )
+                  .row()
+                  .text(
+                    `✅ To‘langan (-25k xarajatga)`,
+                    `zk_fast:${cleanCode}:NONE:0:25000`
+                  )
                   .row();
               } else {
                 kb.text(

@@ -7,21 +7,32 @@ const NullableStringOrNumber = z
   .optional()
   .transform((v) => (v === null || v === undefined ? null : String(v)));
 
-export const ParcelOcrSchema = z.object({
-  parcelCode: NullableStringOrNumber,
-  trackingNumber: NullableStringOrNumber,
-  visibleAmount: NullableStringOrNumber,
-  hasDeliveryService: z
-    .union([z.boolean(), z.string()])
-    .nullable()
-    .optional()
-    .transform((v) => v === true || String(v).toLowerCase() === 'true'),
-  isPaid: z
-    .union([z.boolean(), z.string()])
-    .nullable()
-    .optional()
-    .transform((v) => v === true || String(v).toLowerCase() === 'true'),
-});
+export const ParcelOcrSchema = z
+  .object({
+    parcelCode: NullableStringOrNumber,
+    trackingNumber: NullableStringOrNumber,
+    visibleAmount: NullableStringOrNumber,
+    hasDeliveryService: z
+      .union([z.boolean(), z.string()])
+      .nullable()
+      .optional()
+      .transform((v) => v === true || String(v).toLowerCase() === 'true'),
+    paymentStatusText: NullableStringOrNumber,
+    isPaid: z
+      .union([z.boolean(), z.string()])
+      .nullable()
+      .optional()
+      .transform((v) => v === true || String(v).toLowerCase() === 'true'),
+  })
+  .transform((data) => {
+    const status = (data.paymentStatusText ?? '').toLowerCase().replace(/['`’‘]/g, '');
+    const textSaysUnpaid = status.includes('tolanmagan');
+    const textSaysPaid = !textSaysUnpaid && status.includes('tolangan');
+    return {
+      ...data,
+      isPaid: textSaysUnpaid ? false : textSaysPaid ? true : data.isPaid,
+    };
+  });
 
 export type ParcelOcrResult = z.infer<typeof ParcelOcrSchema>;
 
@@ -50,7 +61,8 @@ export class ParcelOcrService {
             '- trackingNumber: shtrix-kod yoki tracking raqami (yo‘q bo‘lsa null)\n' +
             '- visibleAmount: "Jami:" yoki "Narx:" yonidagi summa faqat raqamda, vergul/bo‘shliqsiz (masalan "71000", yo‘q bo‘lsa null)\n' +
             '- hasDeliveryService: agar yorliqning pastida "Servislar : Yetkazib berish" yoki "Yetkazib berish" yozuvi bo‘lsa true, bo‘lmasa false\n' +
-            '- isPaid: agar yorliqda "To\'langan" (oldindan to\'langan) deb yozilgan bo‘lsa true; agar "To\'lanmagan" deb yozilgan bo‘lsa false.',
+            '- paymentStatusText: "Narx :" qatori ostida yozilgan aniq so‘zni ko‘chirib yoz ("To\'langan" yoki "To\'lanmagan", yo‘q bo‘lsa null)\n' +
+            '- isPaid: DIQQAT! Yorliqda "Narx :" ostida "To\'langan" (qisqa so‘z, "ma" yo‘q) deb yozilgan bo‘lsa true; agar "To\'lanmagan" ("ma" bor) deb yozilgan bo‘lsa false. Rasm 90° yoki 180° burilgan bo‘lsa ham diqqat bilan o‘qi.',
         },
         {
           role: 'user',
