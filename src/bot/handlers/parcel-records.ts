@@ -394,21 +394,25 @@ export function createParcelRecordHandlers(
             const kb = new InlineKeyboard();
             if (activeState.ocrAmount && cleanCode.length <= 24) {
               if (activeState.ocrHasDelivery && Number(activeState.ocrRawAmount) >= 25000) {
+                const rawShort = Number(activeState.ocrRawAmount!).toLocaleString('fr-FR').replace(/\u202f/g, ' ');
+                const netShort = Number(activeState.ocrAmount).toLocaleString('fr-FR').replace(/\u202f/g, ' ');
                 kb.text(
-                  `🚚 Naqd ${formatUzs(activeState.ocrRawAmount!)} (-25k xarajat)`,
+                  `🚚 Naqd ${rawShort} (-25k xarajat)`,
                   `zk_fast:${cleanCode}:CASH:${activeState.ocrRawAmount}:25000`
                 )
+                  .row()
                   .text(
-                    `🚚 Click ${formatUzs(activeState.ocrRawAmount!)} (-25k xarajat)`,
+                    `🚚 Click ${rawShort} (-25k xarajat)`,
                     `zk_fast:${cleanCode}:CLICK:${activeState.ocrRawAmount}:25000`
                   )
                   .row()
                   .text(
-                    `🏃 Naqd ${formatUzs(activeState.ocrAmount)} (O‘zi olib ketdi)`,
+                    `🏃 Naqd ${netShort} (O‘zi olib ketdi)`,
                     `zk_fast:${cleanCode}:CASH:${activeState.ocrAmount}:0:SELF`
                   )
+                  .row()
                   .text(
-                    `🏃 Click ${formatUzs(activeState.ocrAmount)} (O‘zi olib ketdi)`,
+                    `🏃 Click ${netShort} (O‘zi olib ketdi)`,
                     `zk_fast:${cleanCode}:CLICK:${activeState.ocrAmount}:0:SELF`
                   )
                   .row();
