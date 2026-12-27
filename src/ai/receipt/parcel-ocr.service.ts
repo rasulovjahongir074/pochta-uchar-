@@ -16,6 +16,11 @@ export const ParcelOcrSchema = z.object({
     .nullable()
     .optional()
     .transform((v) => v === true || String(v).toLowerCase() === 'true'),
+  isPaid: z
+    .union([z.boolean(), z.string()])
+    .nullable()
+    .optional()
+    .transform((v) => v === true || String(v).toLowerCase() === 'true'),
 });
 
 export type ParcelOcrResult = z.infer<typeof ParcelOcrSchema>;
@@ -44,7 +49,8 @@ export class ParcelOcrService {
             '- parcelCode: "ID:" yonidagi raqam (masalan "1232402", yo‘q bo‘lsa null)\n' +
             '- trackingNumber: shtrix-kod yoki tracking raqami (yo‘q bo‘lsa null)\n' +
             '- visibleAmount: "Jami:" yoki "Narx:" yonidagi summa faqat raqamda, vergul/bo‘shliqsiz (masalan "71000", yo‘q bo‘lsa null)\n' +
-            '- hasDeliveryService: agar yorliqning pastida "Servislar : Yetkazib berish" yoki "Yetkazib berish" yozuvi bo‘lsa true, bo‘lmasa false.',
+            '- hasDeliveryService: agar yorliqning pastida "Servislar : Yetkazib berish" yoki "Yetkazib berish" yozuvi bo‘lsa true, bo‘lmasa false\n' +
+            '- isPaid: agar yorliqda "To\'langan" (oldindan to\'langan) deb yozilgan bo‘lsa true; agar "To\'lanmagan" deb yozilgan bo‘lsa false.',
         },
         {
           role: 'user',

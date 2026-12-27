@@ -41,6 +41,7 @@ interface ZakasWizardState {
   ocrAmount?: string;
   ocrRawAmount?: string;
   ocrHasDelivery?: boolean;
+  ocrIsPaid?: boolean;
   autoDeliveryExpenseAmount?: string;
   autoSelfPickup?: boolean;
   amountReceived?: string;
@@ -379,10 +380,14 @@ export function createParcelRecordHandlers(
           const imgBuf = Buffer.from(await imgRes.arrayBuffer());
           const dataUrl = `data:image/jpeg;base64,${imgBuf.toString('base64')}`;
           const ocr = await ocrDeps.parcelOcr.extractFromPhotoUrl(dataUrl);
-          if (ocr.visibleAmount && /^\d+(\.\d{1,2})?$/.test(ocr.visibleAmount.replace(/[,_\s]/g, ''))) {
+          activeState.ocrHasDelivery = ocr.hasDeliveryService;
+          activeState.ocrIsPaid = ocr.isPaid;
+          if (ocr.isPaid) {
+            activeState.ocrRawAmount = '0';
+            activeState.ocrAmount = '0';
+          } else if (ocr.visibleAmount && /^\d+(\.\d{1,2})?$/.test(ocr.visibleAmount.replace(/[,_\s]/g, ''))) {
             const rawNum = Number(ocr.visibleAmount.replace(/[,_\s]/g, ''));
             activeState.ocrRawAmount = String(rawNum);
-            activeState.ocrHasDelivery = ocr.hasDeliveryService;
             activeState.ocrAmount =
               ocr.hasDeliveryService && rawNum >= 25000
                 ? String(rawNum - 25000)
@@ -392,7 +397,25 @@ export function createParcelRecordHandlers(
           if (detectedId) {
             const cleanCode = service.normalizeCode(detectedId);
             const kb = new InlineKeyboard();
-            if (activeState.ocrAmount && cleanCode.length <= 24) {
+            if (activeState.ocrIsPaid && cleanCode.length <= 24) {
+              if (activeState.ocrHasDelivery) {
+                kb.text(
+                  `🚚 To‘langan (-25k xarajatga)`,
+                  `zk_fast:${cleanCode}:NONE:0:25000`
+                )
+                  .row()
+                  .text(
+                    `🏃 To‘langan (O‘zi olib ketdi — xarajatsiz)`,
+                    `zk_fast:${cleanCode}:NONE:0:0:SELF`
+                  )
+                  .row();
+              } else {
+                kb.text(
+                  `✅ To‘langan (0 so‘m — saqlash)`,
+                  `zk_fast:${cleanCode}:NONE:0:0`
+                ).row();
+              }
+            } else if (activeState.ocrAmount && cleanCode.length <= 24) {
               if (activeState.ocrHasDelivery && Number(activeState.ocrRawAmount) >= 25000) {
                 const rawShort = Number(activeState.ocrRawAmount!).toLocaleString('fr-FR').replace(/\u202f/g, ' ');
                 const netShort = Number(activeState.ocrAmount).toLocaleString('fr-FR').replace(/\u202f/g, ' ');
@@ -432,11 +455,16 @@ export function createParcelRecordHandlers(
             await ctx.reply(
               `✅ Rasm qabul qilindi.\n\n🤖 *AI rasmdan topdi:*\n` +
                 `• Zakas ID: \`${cleanCode}\`\n` +
-                (activeState.ocrRawAmount
-                  ? activeState.ocrHasDelivery && Number(activeState.ocrRawAmount) >= 25000
-                    ? `• Yorliqdagi narx: ${formatUzs(activeState.ocrRawAmount)}\n• 🚚 Yetkazib berish: -25 000 so‘m\n• 🏃 *O‘zi olib ketdi (25k kam): ${formatUzs(activeState.ocrAmount!)}*\n`
-                    : `• Ko‘ringan summa: ${formatUzs(activeState.ocrAmount!)}\n`
-                  : '') +
+                (activeState.ocrIsPaid
+                  ? `• Holat: ✅ *To‘langan* (mijozdan pul olinmaydi: 0 so‘m)\n` +
+                    (activeState.ocrHasDelivery
+                      ? `• 🚚 Yetkazib berish: -25 000 so‘m xarajat\n`
+                      : '')
+                  : activeState.ocrRawAmount
+                    ? activeState.ocrHasDelivery && Number(activeState.ocrRawAmount) >= 25000
+                      ? `• Yorliqdagi narx: ${formatUzs(activeState.ocrRawAmount)}\n• 🚚 Yetkazib berish: -25 000 so‘m\n• 🏃 *O‘zi olib ketdi (25k kam): ${formatUzs(activeState.ocrAmount!)}*\n`
+                      : `• Ko‘ringan summa: ${formatUzs(activeState.ocrAmount!)}\n`
+                    : '') +
                 `\n1 bosishda saqlang yoki ID ni tasdiqlang:`,
               { parse_mode: 'Markdown', reply_markup: kb }
             );
@@ -713,7 +741,7 @@ export function createParcelRecordHandlers(
     );
   };
 
-  composer.callbackQuery(/^zk_fast:([^:]+):(CASH|CLICK):(\d+(?:\.\d{1,2})?):(\d+(?:\.\d{1,2})?)(?::(SELF))?$/, async (ctx) => {
+  composer.callbackQuery(/^zk_fast:([^:]+):(CASH|CLICK|NONE):(\d+(?:\.\d{1,2})?):(\d+(?:\.\d{1,2})?)(?::(SELF))?$/, async (ctx) => {
     const state = getWizard(ctx.from.id);
     if (!state || !state.photoFileId) {
       await ctx.answerCallbackQuery({ text: 'Jarayon eskirgan. Rasmni qayta yuboring.', show_alert: true });
