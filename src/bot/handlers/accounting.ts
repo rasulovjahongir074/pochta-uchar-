@@ -51,7 +51,8 @@ export function createAccountingHandlers(deps: AccountingHandlerDeps): Composer<
     try {
       const todayRange = getDayRange(new Date());
       const accounts = await deps.cashService.listAccessibleAccounts(user);
-      const lines: string[] = ['💵 *Bugungi kassa holati*\n'];
+      let totalCash = ZERO;
+      const accountLines: string[] = [];
 
       for (const acc of accounts) {
         const { balance } = await deps.cashService.getAccountBalanceSummary(
@@ -59,6 +60,7 @@ export function createAccountingHandlers(deps: AccountingHandlerDeps): Composer<
           acc.id,
           todayRange
         );
+        totalCash = totalCash.plus(balance.expectedBalance);
         const inflows = balance.cashInflows.plus(balance.transfersIn);
         const hasActivity =
           balance.openingBalance.gt(ZERO) ||
@@ -70,29 +72,34 @@ export function createAccountingHandlers(deps: AccountingHandlerDeps): Composer<
           !balance.expectedBalance.eq(ZERO);
 
         if (!hasActivity && acc.ownerId !== user.id) {
-          lines.push(`• *${acc.name}:* 0 so‘m`);
+          accountLines.push(`• *${acc.name}:* 0 so‘m`);
           continue;
         }
 
-        lines.push(`\n*${acc.name}*`);
+        accountLines.push(`\n*${acc.name}*`);
         if (balance.openingBalance.gt(ZERO)) {
-          lines.push(`• Boshlang‘ich: ${formatUzs(balance.openingBalance)}`);
+          accountLines.push(`• Boshlang‘ich: ${formatUzs(balance.openingBalance)}`);
         }
-        lines.push(`• Naqd tushum: ${formatUzs(balance.cashRevenue)}`);
+        accountLines.push(`• Naqd tushum: ${formatUzs(balance.cashRevenue)}`);
         if (inflows.gt(ZERO)) {
-          lines.push(`• Kirimlar: ${formatUzs(inflows)}`);
+          accountLines.push(`• Kirimlar: ${formatUzs(inflows)}`);
         }
         if (balance.cashExpenses.gt(ZERO)) {
-          lines.push(`• Xarajatlar: ${formatUzs(balance.cashExpenses)}`);
+          accountLines.push(`• Xarajatlar: ${formatUzs(balance.cashExpenses)}`);
         }
         if (balance.refundsOut.gt(ZERO)) {
-          lines.push(`• Qaytarishlar: ${formatUzs(balance.refundsOut)}`);
+          accountLines.push(`• Qaytarishlar: ${formatUzs(balance.refundsOut)}`);
         }
         if (balance.transfersOut.gt(ZERO)) {
-          lines.push(`• O‘tkazmalar (chiqim): ${formatUzs(balance.transfersOut)}`);
+          accountLines.push(`• O‘tkazmalar (chiqim): ${formatUzs(balance.transfersOut)}`);
         }
-        lines.push(`• *Kassada qoldiq:* ${formatUzs(balance.expectedBalance)}`);
+        accountLines.push(`• *Kassada qoldiq:* ${formatUzs(balance.expectedBalance)}`);
       }
+
+      const lines: string[] = [
+        `💰 *KASSADA HOZIR BOR PUL: ${formatUzs(totalCash)}*`,
+        ...accountLines,
+      ];
 
       const personalDebt = await deps.expenseService.getEmployeePersonalDebtTotal(user);
       if (personalDebt.gt(ZERO)) {

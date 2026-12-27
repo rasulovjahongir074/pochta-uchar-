@@ -2,12 +2,14 @@ import { Composer, InlineKeyboard, InputFile } from 'grammy';
 import { BotContext } from '../../types/bot';
 import { MENU_LABELS } from '../keyboards/main-menu';
 import { BranchFinancialReport, ReportService } from '../../modules/reports/report.service';
-import { formatUzs } from '../../accounting/calculations/money';
+import { formatUzs, ZERO } from '../../accounting/calculations/money';
 
 function formatReportText(report: BranchFinancialReport): string {
+  const totalCash = report.cashAccounts.reduce((s, a) => s.plus(a.expectedBalance), ZERO);
   const lines: string[] = [
-    `📊 *${report.periodLabel}*\n`,
-    `💰 *Tushumlar:*`,
+    `📊 *${report.periodLabel}*`,
+    `💰 *KASSADA BOR PUL: ${formatUzs(totalCash)}*\n`,
+    `💵 *Tushumlar:*`,
     `• Naqd jami: ${formatUzs(report.revenue.cashGross)}`,
     `• Click (sof tushum): ${formatUzs(report.click.netClickRevenue)}\n`,
     `🧾 *Xarajatlar:*`,

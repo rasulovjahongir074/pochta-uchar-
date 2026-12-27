@@ -219,8 +219,12 @@ export function renderDashboardPage(branchName: string): string {
       const r = d.report;
       const totalCashInRegisters = (r.cashAccounts || []).reduce((s, a) => s + Number(a.expectedBalance || 0), 0);
       document.getElementById('tab-overview').innerHTML = \`
+        <div class="card" style="background:linear-gradient(135deg,#052e16 0%,#0f172a 100%);border:2px solid #22c55e;margin-bottom:16px;padding:22px 24px">
+          <div style="font-size:14px;color:#86efac;font-weight:700;letter-spacing:.4px">💰 KASSADA HOZIR BOR PUL (NAQD)</div>
+          <div style="font-size:40px;font-weight:800;color:#4ade80;margin:6px 0 4px;line-height:1.1">\${fmt(totalCashInRegisters)}</div>
+          <div style="font-size:13px;color:#cbd5e1">Naqd tushum: <b>\${fmt(r.revenue.cashGross)}</b> &nbsp;|&nbsp; Xarajatlar: <b style="color:#fca5a5">−\${fmt(r.expenses.branchCashTotal)}</b> &nbsp;|&nbsp; 💳 Click (hisobda): <b style="color:#93c5fd">\${fmt(r.click.netClickRevenue)}</b></div>
+        </div>
         <div class="grid">
-          <div class="stat" style="border-color:#22c55e"><div class="label">💰 Kassada bor (Sof naqd)</div><div class="val" style="color:#4ade80">\${fmt(totalCashInRegisters)}</div></div>
           <div class="stat"><div class="label">💵 Naqd tushum (jami)</div><div class="val">\${fmt(r.revenue.cashGross)}</div></div>
           <div class="stat"><div class="label">🧾 Xarajatlar (kassadan)</div><div class="val" style="color:#f87171">\${fmt(r.expenses.branchCashTotal)}</div></div>
           <div class="stat"><div class="label">💳 Click sof tushumi</div><div class="val">\${fmt(r.click.netClickRevenue)}</div></div>
