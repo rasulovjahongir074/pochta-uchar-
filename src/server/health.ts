@@ -456,6 +456,19 @@ export function createAppServer(deps: AppServerDeps): Server {
           return;
         }
 
+        const cancelLinkedExpenses = async (parcelCode: string, reason: string) => {
+          const branchExpenses = await deps.expenseRepo.listBranchExpenses(adminActor.branchId);
+          for (const ex of branchExpenses) {
+            if (
+              ex.approvalStatus !== 'REJECTED' &&
+              ex.approvalStatus !== 'REIMBURSED' &&
+              ex.note?.includes(`Zakas #${parcelCode}`)
+            ) {
+              await deps.expenseService.cancelExpense(adminActor, ex.id, reason);
+            }
+          }
+        };
+
         const zakasRemoveDelivMatch = pathname.match(/^\/api\/admin\/zakas\/([^/]+)\/remove-delivery$/);
         if (req.method === 'POST' && zakasRemoveDelivMatch) {
           const code = decodeURIComponent(zakasRemoveDelivMatch[1]!);
@@ -479,20 +492,30 @@ export function createAppServer(deps: AppServerDeps): Server {
             newMethod: rec.paymentMethod,
             reason: '🏃 O‘zi olib ketdi (yetkazib berish o‘chirildi -25 000)',
           });
-          const branchExpenses = await deps.expenseRepo.listBranchExpenses(adminActor.branchId);
-          for (const ex of branchExpenses) {
-            if (
-              ex.approvalStatus !== 'REJECTED' &&
-              ex.approvalStatus !== 'REIMBURSED' &&
-              ex.note?.includes(`Zakas #${rec.parcelCode}`)
-            ) {
-              await deps.expenseService.cancelExpense(
-                adminActor,
-                ex.id,
-                'Yetkazib berish o‘chirildi (O‘zi olib ketdi)'
-              );
-            }
-          }
+          await cancelLinkedExpenses(
+            rec.parcelCode,
+            'Yetkazib berish o‘chirildi (O‘zi olib ketdi)'
+          );
+          sendJson(res, 200, updated);
+          return;
+        }
+
+        const zakasCorrectMatch = pathname.match(/^\/api\/admin\/zakas\/([^/]+)\/correct$/);
+        if (req.method === 'POST' && zakasCorrectMatch) {
+          const code = decodeURIComponent(zakasCorrectMatch[1]!);
+          const body = JSON.parse(await readBody(req)) as {
+            amount?: string | number;
+            method?: 'CASH' | 'CLICK' | 'NONE';
+            reason?: string;
+          };
+          const method =
+            body.method === 'CLICK' ? 'CLICK' : body.method === 'NONE' ? 'NONE' : 'CASH';
+          const updated = await deps.parcelRecordService.correctParcelRecordPayment(adminActor, {
+            parcelCode: code,
+            newAmount: String(body.amount ?? '0'),
+            newMethod: method,
+            reason: body.reason?.trim() || 'Admin web paneldan tuzatildi',
+          });
           sendJson(res, 200, updated);
           return;
         }
@@ -505,6 +528,7 @@ export function createAppServer(deps: AppServerDeps): Server {
             code,
             'Admin web paneldan bekor qilindi'
           );
+          await cancelLinkedExpenses(updated.parcelCode, 'Zakas bekor qilindi');
           sendJson(res, 200, updated);
           return;
         }

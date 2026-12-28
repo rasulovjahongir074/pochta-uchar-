@@ -482,6 +482,7 @@ export class ParcelRecordService {
 
     const draftCount = allRecords.filter((r) => r.status === 'DRAFT').length;
     const records = allRecords.filter((r) => r.status !== 'DRAFT');
+    const activeRecords = records.filter((r) => r.status !== 'CANCELLED');
 
     let cashTotal = ZERO;
     let clickTotal = ZERO;
@@ -499,7 +500,7 @@ export class ParcelRecordService {
       }
     >();
 
-    for (const r of records) {
+    for (const r of activeRecords) {
       const amt = toDecimal(r.amountReceived);
       if (r.paymentMethod === 'CASH') cashTotal = cashTotal.plus(amt);
       else if (r.paymentMethod === 'CLICK') clickTotal = clickTotal.plus(amt);
@@ -525,7 +526,7 @@ export class ParcelRecordService {
 
     return {
       date: from,
-      totalCount: records.length,
+      totalCount: activeRecords.length,
       draftCount,
       cashTotal,
       clickTotal,
