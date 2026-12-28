@@ -282,7 +282,7 @@ export function createAppServer(deps: AppServerDeps): Server {
             chartMap.set(key, { date: key, cash: 0, click: 0, expenses: 0 });
           }
           for (const p of chartPayments) {
-            if (p.status === 'CANCELLED') continue;
+            if (p.status === 'CANCELLED' || p.status === 'REFUNDED') continue;
             const key = p.paidAt.toISOString().slice(0, 10);
             const entry = chartMap.get(key);
             if (!entry) continue;

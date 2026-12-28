@@ -160,7 +160,7 @@ export function calculateRevenueBreakdown(payments: readonly PaymentSummaryItem[
   let otherServiceIncomeTotal = ZERO;
 
   for (const p of payments) {
-    if (p.status === 'CANCELLED') continue;
+    if (p.status === 'CANCELLED' || p.status === 'REFUNDED') continue;
     const amt = toDecimal(p.amount);
 
     if (p.method === 'CASH') {

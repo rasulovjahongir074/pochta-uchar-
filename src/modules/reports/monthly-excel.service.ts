@@ -295,7 +295,7 @@ export async function generateMonthlyExcelForBranch(params: {
     params.prisma.payment.findMany({
       where: {
         branchId: params.branchId,
-        status: { not: 'CANCELLED' },
+        status: { notIn: ['CANCELLED', 'REFUNDED'] },
         paidAt: { gte: from, lte: to },
       },
       select: { method: true, amount: true, paidAt: true },

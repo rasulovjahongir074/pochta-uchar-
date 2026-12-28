@@ -193,7 +193,10 @@ export class ReportService {
 
     const employeeBreakdown: EmployeeActivityReport[] = targetEmployees.map((emp) => {
       const empPayments = allPayments.filter(
-        (p) => p.receivedById === emp.id && p.status !== 'CANCELLED'
+        (p) =>
+          p.receivedById === emp.id &&
+          p.status !== 'CANCELLED' &&
+          p.status !== 'REFUNDED'
       );
       const empExpenses = allExpenses.filter(
         (e) => e.responsibleId === emp.id && e.approvalStatus !== 'REJECTED'
