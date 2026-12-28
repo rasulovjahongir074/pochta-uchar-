@@ -27,13 +27,14 @@ export async function notifyCashBalanceUpdate(params: {
       getDayRange(new Date())
     );
 
+    const netCashRevenue = balance.cashRevenue.minus(balance.refundsOut);
     const inflows = balance.cashInflows.plus(balance.transfersIn);
     const summaryLines = [
       `💰 *KASSADA BO‘LISHI KERAK: ${formatUzs(balance.expectedBalance)}*`,
       `━━━━━━━━━━━━━━━━━━`,
       `👤 Xodim: *${actor.fullName}*`,
       `📌 Amal: ${actionLabel}`,
-      `• Naqd tushum: ${formatUzs(balance.cashRevenue)}`,
+      `• Naqd tushum: ${formatUzs(netCashRevenue)}`,
       ...(inflows.gt(0) ? [`• Kirimlar: ${formatUzs(inflows)}`] : []),
       ...(balance.cashExpenses.gt(0) ? [`• Xarajatlar: -${formatUzs(balance.cashExpenses)}`] : []),
       ...(balance.transfersOut.gt(0) ? [`• O‘tkazmalar: -${formatUzs(balance.transfersOut)}`] : []),

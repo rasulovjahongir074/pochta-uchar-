@@ -62,13 +62,13 @@ export function createAccountingHandlers(deps: AccountingHandlerDeps): Composer<
           todayRange
         );
         totalCash = totalCash.plus(balance.expectedBalance);
+        const netCashRevenue = balance.cashRevenue.minus(balance.refundsOut);
         const inflows = balance.cashInflows.plus(balance.transfersIn);
         const hasActivity =
           balance.openingBalance.gt(ZERO) ||
-          balance.cashRevenue.gt(ZERO) ||
+          netCashRevenue.gt(ZERO) ||
           inflows.gt(ZERO) ||
           balance.cashExpenses.gt(ZERO) ||
-          balance.refundsOut.gt(ZERO) ||
           balance.transfersOut.gt(ZERO) ||
           !balance.expectedBalance.eq(ZERO);
 
@@ -81,15 +81,12 @@ export function createAccountingHandlers(deps: AccountingHandlerDeps): Composer<
         if (balance.openingBalance.gt(ZERO)) {
           accountLines.push(`• Boshlang‘ich: ${formatUzs(balance.openingBalance)}`);
         }
-        accountLines.push(`• Naqd tushum: ${formatUzs(balance.cashRevenue)}`);
+        accountLines.push(`• Naqd tushum: ${formatUzs(netCashRevenue)}`);
         if (inflows.gt(ZERO)) {
           accountLines.push(`• Kirimlar: ${formatUzs(inflows)}`);
         }
         if (balance.cashExpenses.gt(ZERO)) {
           accountLines.push(`• Xarajatlar: ${formatUzs(balance.cashExpenses)}`);
-        }
-        if (balance.refundsOut.gt(ZERO)) {
-          accountLines.push(`• Qaytarishlar: ${formatUzs(balance.refundsOut)}`);
         }
         if (balance.transfersOut.gt(ZERO)) {
           accountLines.push(`• O‘tkazmalar (chiqim): ${formatUzs(balance.transfersOut)}`);
@@ -748,7 +745,9 @@ export function createAccountingHandlers(deps: AccountingHandlerDeps): Composer<
       if (preview.openingBalance.gt(ZERO)) {
         previewLines.push(`• Boshlang‘ich qoldiq: ${formatUzs(preview.openingBalance)}`);
       }
-      previewLines.push(`• ➕ Naqd tushum: ${formatUzs(preview.cashRevenue)}`);
+      previewLines.push(
+        `• ➕ Naqd tushum: ${formatUzs(preview.cashRevenue.minus(preview.refundsOut))}`
+      );
       if (preview.cashInflows.gt(ZERO)) {
         previewLines.push(`• ➕ Kirimlar: ${formatUzs(preview.cashInflows)}`);
       }
@@ -757,9 +756,6 @@ export function createAccountingHandlers(deps: AccountingHandlerDeps): Composer<
       }
       if (preview.transfersOut.gt(ZERO)) {
         previewLines.push(`• ➖ O‘tkazmalar: ${formatUzs(preview.transfersOut)}`);
-      }
-      if (preview.refundsOut.gt(ZERO)) {
-        previewLines.push(`• ➖ Qaytarishlar: ${formatUzs(preview.refundsOut)}`);
       }
       previewLines.push(`• 💳 Click tushumi: ${formatUzs(preview.clickRevenue)}`);
 
