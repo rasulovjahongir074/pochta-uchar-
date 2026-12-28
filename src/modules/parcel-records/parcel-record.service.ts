@@ -442,7 +442,7 @@ export class ParcelRecordService {
       amountReceived: amount,
       paymentMethod: effectiveMethod,
       paymentId: newPaymentId,
-      notes: `${existing.notes ? `${existing.notes} | ` : ''}Tuzatildi: ${reason}`,
+      notes: `Tuzatildi: ${reason}`,
       status: 'RECORDED',
     });
 
