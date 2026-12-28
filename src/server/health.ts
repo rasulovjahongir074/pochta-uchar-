@@ -44,6 +44,7 @@ export interface AppServerDeps extends HealthCheckDeps {
   financeAi?: FinanceAiService;
   directorAi?: DirectorAiService;
   alertAi?: AlertAiService;
+  telegramWebhookHandler?: (req: IncomingMessage, res: ServerResponse) => Promise<void> | void;
 }
 
 async function readBody(req: IncomingMessage, maxBytes = 1_048_576): Promise<string> {
@@ -109,6 +110,16 @@ export function createAppServer(deps: AppServerDeps): Server {
     const pathname = parsedUrl.pathname;
 
     try {
+      // 0. Telegram Webhook (when running on Render/HTTPS)
+      if (
+        req.method === 'POST' &&
+        pathname === '/telegram-webhook' &&
+        deps.telegramWebhookHandler
+      ) {
+        await deps.telegramWebhookHandler(req, res);
+        return;
+      }
+
       // 1. Health check (public for Render/UptimeRobot — supports both GET and HEAD)
       if ((req.method === 'GET' || req.method === 'HEAD') && pathname === '/health') {
         const dbConnected = await deps.checkDb();

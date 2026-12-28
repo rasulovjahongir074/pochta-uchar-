@@ -1,3 +1,4 @@
+import { webhookCallback } from 'grammy';
 import { getEnv } from './config/env';
 import { getLogger } from './utils/logger';
 import { checkDatabaseHealth, disconnectPrisma, getPrismaClient } from './database/prisma';
@@ -108,6 +109,14 @@ async function bootstrap(): Promise<void> {
     rateLimitWindowMs: env.RATE_LIMIT_WINDOW_MS,
   });
 
+  const webhookBaseUrl = (
+    process.env.WEBHOOK_URL ||
+    process.env.RENDER_EXTERNAL_URL ||
+    ''
+  )
+    .trim()
+    .replace(/\/+$/, '');
+
   const appServer = createAppServer({
     checkDb: () => checkDatabaseHealth(prisma),
     botToken: env.BOT_TOKEN,
@@ -151,6 +160,9 @@ async function bootstrap(): Promise<void> {
     financeAi,
     directorAi,
     alertAi,
+    telegramWebhookHandler: webhookBaseUrl
+      ? webhookCallback(bot, 'http', { timeoutMilliseconds: 25_000 })
+      : undefined,
   });
 
   appServer.listen(env.PORT, () => {
@@ -171,7 +183,9 @@ async function bootstrap(): Promise<void> {
     shuttingDown = true;
     logger.info({ signal }, 'Shutting down gracefully...');
     scheduler.stop();
-    await bot.stop();
+    if (!webhookBaseUrl) {
+      await bot.stop();
+    }
     appServer.close();
     await disconnectPrisma();
     process.exit(0);
@@ -179,6 +193,15 @@ async function bootstrap(): Promise<void> {
 
   process.once('SIGINT', () => void shutdown('SIGINT'));
   process.once('SIGTERM', () => void shutdown('SIGTERM'));
+
+  if (webhookBaseUrl) {
+    const webhookUrl = `${webhookBaseUrl}/telegram-webhook`;
+    await bot.api.setWebhook(webhookUrl, {
+      allowed_updates: ['message', 'callback_query', 'my_chat_member'],
+    });
+    logger.info({ webhookUrl }, 'Telegram bot started in webhook mode');
+    return;
+  }
 
   await bot.api.deleteWebhook({ drop_pending_updates: false }).catch(() => {});
 
