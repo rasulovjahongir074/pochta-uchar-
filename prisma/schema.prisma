@@ -171,6 +171,7 @@ model Branch {
   name              String             @unique
   address           String?
   phone             String?
+  archiveGroupId    String?
   isActive          Boolean            @default(true)
   users             User[]
   customers         Customer[]

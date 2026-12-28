@@ -12,6 +12,7 @@ import { CashService } from '../../modules/cash/cash.service';
 import { UserService } from '../../modules/users/user.service';
 import { ExpenseService } from '../../modules/expenses/expense.service';
 import { notifyCashBalanceUpdate } from '../../modules/notifications/cash-alert.helper';
+import { sendPhotoToArchiveGroup } from '../../modules/notifications/group-archive.helper';
 
 export interface ParcelRecordOcrDeps {
   parcelOcr: ParcelOcrService;
@@ -738,12 +739,32 @@ export function createParcelRecordHandlers(
         `• Zakas ID: \`${record.parcelCode}\`\n` +
         `• Summa: ${formatUzs(record.amountReceived)}\n` +
         `• To‘lov turi: ${record.paymentMethod}\n` +
-        (params.notes ? `• Izoh: ${record.notes}\n` : '') +
+        (record.notes ? `• Izoh: ${record.notes}\n` : '') +
         `• Xodim: ${user.fullName}` +
         expLine +
         cashLine,
       { parse_mode: 'Markdown', reply_markup: kb }
     );
+
+    const tashkentTime = new Intl.DateTimeFormat('sv-SE', {
+      timeZone: 'Asia/Tashkent',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+    }).format(new Date());
+    sendPhotoToArchiveGroup({
+      api: ctx.api,
+      branchId: user.branchId,
+      photoFileId: params.photoFileId,
+      caption:
+        `📦 *ZAKAS #${record.parcelCode}*\n` +
+        `• Summa: ${formatUzs(record.amountReceived)} (${record.paymentMethod})\n` +
+        `• Xodim: ${user.fullName}\n` +
+        `• Izoh: ${record.notes || params.notes || '—'}\n` +
+        `• Sana: ${tashkentTime}`,
+    });
   };
 
   composer.callbackQuery(/^zk_fast:([^:]+):(CASH|CLICK|NONE):(\d+(?:\.\d{1,2})?):(\d+(?:\.\d{1,2})?)(?::(SELF))?$/, async (ctx) => {
@@ -767,6 +788,19 @@ export function createParcelRecordHandlers(
       };
       zakasWizardMap.delete(ctx.from.id);
       await ctx.answerCallbackQuery({ text: 'Saqlandi!' });
+      const autoNote =
+        tag === 'SELF' && method === 'NONE'
+          ? '✅ To‘langan | 🏃 O‘zi olib ketdi (xarajatsiz)'
+          : tag === 'SELF'
+            ? '🏃 O‘zi olib ketdi (yetkazib berish o‘chirildi -25 000)'
+            : Number(delivExp) > 0 && method === 'NONE'
+              ? '✅ To‘langan | 🚚 Yetkazib berish (-25 000)'
+              : Number(delivExp) > 0
+                ? '🚚 Yetkazib berish (-25 000)'
+                : method === 'NONE'
+                  ? '✅ To‘langan (0 so‘m)'
+                  : undefined;
+
       await finalizeZakasRecord(ctx, {
         parcelCode: parcelCode!,
         photoFileId: snapshot.photoFileId,
@@ -774,7 +808,7 @@ export function createParcelRecordHandlers(
         amountReceived: amountReceived!,
         paymentMethod: method as ParcelRecordPaymentMethod,
         autoDelivExp: Number(delivExp) > 0 ? delivExp : undefined,
-        notes: tag === 'SELF' ? '🏃 O‘zi olib ketdi (yetkazib berish o‘chirildi -25 000)' : undefined,
+        notes: autoNote,
       });
     } catch (err) {
       zakasWizardMap.delete(ctx.from.id);
@@ -855,7 +889,11 @@ export function createParcelRecordHandlers(
       amountReceived: state.amountReceived!,
       paymentMethod: state.paymentMethod!,
       autoDelivExp: state.autoDeliveryExpenseAmount,
-      notes: state.autoSelfPickup ? '🏃 O‘zi olib ketdi (yetkazib berish o‘chirildi -25 000)' : undefined,
+      notes: state.autoSelfPickup
+        ? '🏃 O‘zi olib ketdi (yetkazib berish o‘chirildi -25 000)'
+        : state.autoDeliveryExpenseAmount
+          ? '🚚 Yetkazib berish (-25 000)'
+          : undefined,
     };
     zakasWizardMap.delete(ctx.from.id);
     try {
@@ -1107,7 +1145,9 @@ export function createParcelRecordHandlers(
         autoDelivExp: state.autoDeliveryExpenseAmount,
         notes: state.autoSelfPickup
           ? `🏃 O‘zi olib ketdi (yetkazib berish o‘chirildi -25 000) — ${text}`
-          : text,
+          : state.autoDeliveryExpenseAmount
+            ? `🚚 Yetkazib berish (-25 000) — ${text}`
+            : text,
       };
       zakasWizardMap.delete(ctx.from.id);
       try {

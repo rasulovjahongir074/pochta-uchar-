@@ -6,6 +6,10 @@ import { invalidateAuthCache } from '../middlewares/auth';
 import { UserService } from '../../modules/users/user.service';
 import { CashService } from '../../modules/cash/cash.service';
 import {
+  getBranchArchiveGroup,
+  setBranchArchiveGroup,
+} from '../../modules/notifications/group-archive.helper';
+import {
   clearPendingStep,
   getPendingStep,
   setPendingStep,
@@ -24,20 +28,54 @@ function formatError(err: unknown): string {
 export function createSettingsHandlers(deps: SettingsHandlerDeps): Composer<BotContext> {
   const composer = new Composer<BotContext>();
 
+  composer.command(['guruh', 'setgroup'], requireRole('ADMIN'), async (ctx) => {
+    const isGroup = ctx.chat?.type === 'group' || ctx.chat?.type === 'supergroup';
+    if (!isGroup) {
+      await ctx.reply(
+        '📢 *Arxiv guruhni ulash:*\n\n' +
+          '1️⃣ Botni kerakli Telegram guruhingizga qo‘shing.\n' +
+          '2️⃣ O‘sha guruh ichida `/guruh` buyrug‘ini yuboring.\n\n' +
+          'Shundan so‘ng har bir zakas va Click chek rasmi izohi bilan avtomatik o‘sha guruhga tashlanadi.',
+        { parse_mode: 'Markdown' }
+      );
+      return;
+    }
+
+    await setBranchArchiveGroup(ctx.authUser!.branchId, ctx.chat.id.toString());
+    await ctx.reply(
+      '✅ *Ushbu guruh UCHAR EXPRESS arxiv guruhi sifatida ulandi!*\n' +
+        'Endi har bir zakas, Click cheki va xarajat cheki rasmi izohlari bilan shu guruhga yuboriladi.',
+      { parse_mode: 'Markdown' }
+    );
+  });
+
   composer.hears(MENU_LABELS.SETTINGS, requireRole('ADMIN'), async (ctx) => {
+    const archiveGroupId = await getBranchArchiveGroup(ctx.authUser!.branchId);
     const kb = new InlineKeyboard()
       .text('➕ Yangi xodim qo‘shish', 'set:add_emp')
       .row()
       .text('👑 Yangi Admin (Boshliq) qo‘shish', 'set:add_admin')
       .row()
       .text('👥 Xodimlar va Adminlar ro‘yxati', 'set:list_emp');
+    if (archiveGroupId) {
+      kb.row().text('❌ Arxiv guruhni uzish', 'set:unlink_group');
+    }
 
     await ctx.reply(
       `⚙️ *Administrator sozlamalari*\n\n` +
         `Filial: *${ctx.authUser!.branchName}*\n` +
+        `📢 Arxiv guruh: ${archiveGroupId ? `✅ Ulangan (\`${archiveGroupId}\`)` : '⚪ Ulanmagan (botni guruhga qo‘shib `/guruh` yozing)'}\n\n` +
         `Bu bo‘lim orqali yangi xodimlarni yoki boshliqni (Admin) qo‘shishingiz va ruxsatlarni boshqarishingiz mumkin:`,
       { parse_mode: 'Markdown', reply_markup: kb }
     );
+  });
+
+  composer.callbackQuery('set:unlink_group', requireRole('ADMIN'), async (ctx) => {
+    await setBranchArchiveGroup(ctx.authUser!.branchId, null);
+    await ctx.answerCallbackQuery({ text: 'Arxiv guruh uzildi!' });
+    await ctx.reply('✅ Arxiv guruh uzildi. Qayta ulash uchun guruhda `/guruh` yozing.', {
+      parse_mode: 'Markdown',
+    });
   });
 
   composer.callbackQuery(/^set:(add_emp|add_admin)$/, requireRole('ADMIN'), async (ctx) => {

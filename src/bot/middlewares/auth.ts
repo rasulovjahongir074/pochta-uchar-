@@ -46,6 +46,10 @@ export function createAuthMiddleware(userService: UserService) {
     }
     if (!user) {
       logger.warn({ telegramId: fromId }, 'Unauthorized Telegram access attempt');
+      const isGroup = ctx.chat?.type === 'group' || ctx.chat?.type === 'supergroup';
+      if (isGroup) {
+        return;
+      }
       if (ctx.callbackQuery) {
         await ctx.answerCallbackQuery({
           text: `Ruxsat yo‘q. Sizning ID: ${fromId}`,

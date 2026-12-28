@@ -9,6 +9,7 @@ import { DebtService } from '../../modules/debts/debt.service';
 import { DailyClosingService, getDayRange } from '../../accounting/closing/daily-closing.service';
 import { UserService } from '../../modules/users/user.service';
 import { notifyCashBalanceUpdate } from '../../modules/notifications/cash-alert.helper';
+import { sendPhotoToArchiveGroup } from '../../modules/notifications/group-archive.helper';
 import { requireRole } from '../middlewares/rbac';
 import { formatUzs, ZERO, expandShortSum, toDecimal } from '../../accounting/calculations/money';
 import {
@@ -506,13 +507,23 @@ export function createAccountingHandlers(deps: AccountingHandlerDeps): Composer<
         return;
       }
       try {
-        await deps.paymentService.attachClickReceipt(
+        const clickTx = await deps.paymentService.attachClickReceipt(
           ctx.authUser!,
           step.paymentId,
           bestPhoto.file_id
         );
         clearPendingStep(ctx.from.id);
         await ctx.reply('✅ Click to‘lov cheki rasmi saqlandi!');
+        sendPhotoToArchiveGroup({
+          api: ctx.api,
+          branchId: ctx.authUser!.branchId,
+          photoFileId: bestPhoto.file_id,
+          caption:
+            `💳 *CLICK CHEKI*\n` +
+            `• Summa: ${formatUzs(clickTx.amount)}\n` +
+            `• Xodim: ${ctx.authUser!.fullName}\n` +
+            `• Izoh: ${clickTx.note || '—'}`,
+        });
       } catch (err) {
         await ctx.reply(formatErrorForUser(err));
       }
@@ -532,6 +543,14 @@ export function createAccountingHandlers(deps: AccountingHandlerDeps): Composer<
         );
         clearPendingStep(ctx.from.id);
         await ctx.reply('✅ Xarajat cheki rasmi saqlandi!');
+        sendPhotoToArchiveGroup({
+          api: ctx.api,
+          branchId: ctx.authUser!.branchId,
+          photoFileId: bestPhoto.file_id,
+          caption:
+            `🧾 *XARAJAT CHEKI*\n` +
+            `• Xodim: ${ctx.authUser!.fullName}`,
+        });
       } catch (err) {
         await ctx.reply(formatErrorForUser(err));
       }
