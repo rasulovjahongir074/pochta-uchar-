@@ -2,6 +2,8 @@ import http, { IncomingMessage, Server, ServerResponse } from 'node:http';
 import { getLogger } from '../utils/logger';
 import { AuthUser } from '../types/bot';
 import { ReportService } from '../modules/reports/report.service';
+import { generateMonthlyExcelForBranch } from '../modules/reports/monthly-excel.service';
+import { getPrismaClient } from '../database/prisma';
 import { ParcelRecordService } from '../modules/parcel-records/parcel-record.service';
 import { UserService } from '../modules/users/user.service';
 import { CashService } from '../modules/cash/cash.service';
@@ -330,6 +332,27 @@ export function createAppServer(deps: AppServerDeps): Server {
             'Content-Disposition': `attachment; filename="uchar-express-${period.toLowerCase()}-${targetDate.toISOString().slice(0, 10)}.csv"`,
           });
           res.end(csv);
+          return;
+        }
+
+        if (req.method === 'GET' && pathname === '/api/admin/export-xlsx') {
+          const dateParam = parsedUrl.searchParams.get('date');
+          const targetDate =
+            dateParam && /^\d{4}-\d{2}-\d{2}$/.test(dateParam)
+              ? new Date(`${dateParam}T12:00:00.000Z`)
+              : new Date();
+          const { buffer, filename } = await generateMonthlyExcelForBranch({
+            prisma: getPrismaClient(),
+            branchId: adminActor.branchId,
+            branchName: adminActor.branchName,
+            targetDate,
+          });
+          res.writeHead(200, {
+            'Content-Type':
+              'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+            'Content-Disposition': `attachment; filename="${filename}"`,
+          });
+          res.end(buffer);
           return;
         }
 

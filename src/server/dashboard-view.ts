@@ -88,6 +88,7 @@ export function renderDashboardPage(branchName: string): string {
         <option value="WEEKLY">Haftalik (7 kun)</option>
         <option value="MONTHLY">Oylik</option>
       </select>
+      <a id="xlsxLink" href="/api/admin/export-xlsx" class="btn btn-green">📊 Oylik Excel</a>
       <a id="csvLink" href="/api/admin/export?period=DAILY" class="btn btn-primary">📥 CSV Yuklash</a>
       <button class="btn" onclick="loadAll()">🔄 Yangilash</button>
       <form method="POST" action="/api/logout" style="margin:0"><button class="btn btn-red" type="submit">Chiqish</button></form>
@@ -220,6 +221,7 @@ export function renderDashboardPage(branchName: string): string {
       const dateVal = document.getElementById('dateSelect').value;
       const query = 'period=' + encodeURIComponent(period) + '&date=' + encodeURIComponent(dateVal);
       document.getElementById('csvLink').href = '/api/admin/export?' + query;
+      document.getElementById('xlsxLink').href = '/api/admin/export-xlsx?date=' + encodeURIComponent(dateVal);
       const res = await fetch('/api/admin/overview?' + query);
       if (res.status === 401) { location.reload(); return; }
       const d = await res.json();

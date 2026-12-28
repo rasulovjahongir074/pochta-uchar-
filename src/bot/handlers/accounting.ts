@@ -484,8 +484,35 @@ export function createAccountingHandlers(deps: AccountingHandlerDeps): Composer<
 
     setPendingStep(ctx.from.id, { action, cashAccountId });
     await ctx.answerCallbackQuery();
+    const catKb = new InlineKeyboard()
+      .text('🚛 Toshkent magistral', 'exp_cat:Toshkent magistral')
+      .text('🚚 Viloyat magistral', 'exp_cat:Viloyat magistral')
+      .row()
+      .text('🚕 Ichki magistral taksi', 'exp_cat:Ichki magistral taksi')
+      .text('📦 Dostavka', 'exp_cat:Dostavka')
+      .row()
+      .text('🧾 Prochi rasxod', 'exp_cat:Prochi rasxod')
+      .text('➕ Qo‘shimcha rasxod', 'exp_cat:Qo‘shimcha rasxod')
+      .row()
+      .text('🏠 Arenda', 'exp_cat:Arenda')
+      .text('💼 Oylik', 'exp_cat:Oylik');
     await ctx.reply(
-      'Summa, xarajat turi va izohni kiriting (xohlasangiz **chek rasmini** izoh bilan birga yuboring, masalan: `45000 Transport taksi`):\nBekor qilish uchun /cancel yuboring.',
+      'Xarajat turini tanlang yoki to‘g‘ridan-to‘g‘ri summa va izoh yozing (masalan: `45000 Transport taksi`):\n_(Bekor qilish: /cancel)_',
+      { parse_mode: 'Markdown', reply_markup: catKb }
+    );
+  });
+
+  composer.callbackQuery(/^exp_cat:(.+)$/, async (ctx) => {
+    const category = ctx.match[1]!;
+    const current = getPendingStep(ctx.from.id);
+    if (!current || (current.action !== 'EXPENSE_BRANCH_CASH' && current.action !== 'EXPENSE_PERSONAL')) {
+      await ctx.answerCallbackQuery({ text: 'Jarayon eskirgan. Qaytadan boshlang.' });
+      return;
+    }
+    setPendingStep(ctx.from.id, { ...current, expenseCategory: category });
+    await ctx.answerCallbackQuery();
+    await ctx.reply(
+      `📌 Tur: *${category}*\n\nEndi summani (va xohlasangiz izoh yoki chek rasmini) yuboring (masalan: \`150000\` yoki \`150\`):\n_(Bekor qilish: /cancel)_`,
       { parse_mode: 'Markdown' }
     );
   });
@@ -626,14 +653,18 @@ export function createAccountingHandlers(deps: AccountingHandlerDeps): Composer<
 
     try {
       const { amount, note } = parseAmountAndNote(caption);
-      const [category = 'Boshqa', ...rest] = note.split(/\s+/).filter(Boolean);
+      const [parsedCat = 'Prochi rasxod', ...rest] = note.split(/\s+/).filter(Boolean);
+      const category = step.expenseCategory ?? parsedCat;
+      const finalNote = step.expenseCategory
+        ? note || step.expenseCategory
+        : rest.join(' ') || note || undefined;
       const expense = await deps.expenseService.recordExpense(user, {
         amount,
         category,
         source: step.action === 'EXPENSE_PERSONAL' ? 'EMPLOYEE_PERSONAL' : 'BRANCH_CASH',
         paymentMethod: 'CASH',
         cashAccountId: step.cashAccountId,
-        note: rest.join(' ') || note || undefined,
+        note: finalNote,
         receiptFileId: bestPhoto?.file_id,
       });
       clearPendingStep(ctx.from.id);
@@ -1018,14 +1049,18 @@ export function createAccountingHandlers(deps: AccountingHandlerDeps): Composer<
       }
 
       if (step.action === 'EXPENSE_BRANCH_CASH' || step.action === 'EXPENSE_PERSONAL') {
-        const [category = 'Boshqa', ...rest] = note.split(/\s+/).filter(Boolean);
+        const [parsedCat = 'Prochi rasxod', ...rest] = note.split(/\s+/).filter(Boolean);
+        const category = step.expenseCategory ?? parsedCat;
+        const finalNote = step.expenseCategory
+          ? note || step.expenseCategory
+          : rest.join(' ') || note || undefined;
         const expense = await deps.expenseService.recordExpense(user, {
           amount,
           category,
           source: step.action === 'EXPENSE_PERSONAL' ? 'EMPLOYEE_PERSONAL' : 'BRANCH_CASH',
           paymentMethod: 'CASH',
           cashAccountId: step.cashAccountId,
-          note: rest.join(' ') || note || undefined,
+          note: finalNote,
         });
         clearPendingStep(ctx.from.id);
         const expectedStr =

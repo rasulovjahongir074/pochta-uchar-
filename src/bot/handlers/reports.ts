@@ -2,6 +2,8 @@ import { Composer, InlineKeyboard, InputFile } from 'grammy';
 import { BotContext } from '../../types/bot';
 import { MENU_LABELS } from '../keyboards/main-menu';
 import { BranchFinancialReport, ReportService } from '../../modules/reports/report.service';
+import { generateMonthlyExcelForBranch } from '../../modules/reports/monthly-excel.service';
+import { getPrismaClient } from '../../database/prisma';
 import { formatUzs, ZERO } from '../../accounting/calculations/money';
 
 function formatReportText(report: BranchFinancialReport): string {
@@ -51,7 +53,7 @@ export function createReportHandlers(reportService: ReportService): Composer<Bot
       .text('🗓 Oylik', 'rep:MONTHLY')
       .row()
       .text('📥 Bugungi CSV eksport', 'rep_csv:DAILY')
-      .text('📥 Oylik CSV eksport', 'rep_csv:MONTHLY');
+      .text('📥 Oylik Excel (.xlsx)', 'rep_xlsx');
     if (isAdmin) {
       kb.row().text('📦 Zakaslar hisoboti (Bugun)', 'rep:ZAKAS_TODAY');
     }
@@ -90,6 +92,20 @@ export function createReportHandlers(reportService: ReportService): Composer<Bot
       new InputFile(buffer, `uchar-express-${period.toLowerCase()}.csv`),
       { caption: `📊 ${report.periodLabel} (CSV)` }
     );
+  });
+
+  composer.callbackQuery('rep_xlsx', async (ctx) => {
+    await ctx.answerCallbackQuery({ text: 'Excel tayyorlanmoqda...' });
+    const user = ctx.authUser!;
+    const { buffer, filename, title } = await generateMonthlyExcelForBranch({
+      prisma: getPrismaClient(),
+      branchId: user.branchId,
+      branchName: user.branchName,
+    });
+    await ctx.replyWithDocument(new InputFile(buffer, filename), {
+      caption: `📊 *${title}*`,
+      parse_mode: 'Markdown',
+    });
   });
 
   return composer;

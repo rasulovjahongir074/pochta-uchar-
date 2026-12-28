@@ -31,6 +31,7 @@ export interface PendingStep {
   toAccountId?: string;
   paymentId?: string;
   expenseId?: string;
+  expenseCategory?: string;
   debtId?: string;
   createdAt: number;
 }

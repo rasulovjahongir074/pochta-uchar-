@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { Prisma } from '@prisma/client';
 import { ReportRepository, ReportService } from '../src/modules/reports/report.service';
+import {
+  buildMonthlyExcelBuffer,
+  mapExpenseCategoryToExcelKey,
+} from '../src/modules/reports/monthly-excel.service';
 import { CashAccountDTO, CashRepository, CashService } from '../src/modules/cash/cash.service';
 import { AuthUser } from '../src/types/bot';
 
@@ -244,5 +248,38 @@ describe('Reports Module', () => {
     expect(report.cashAccounts[0]!.accountId).toBe('acc-emp1');
     expect(report.employeeBreakdown).toHaveLength(1);
     expect(report.employeeBreakdown[0]!.employeeId).toBe('u-emp1');
+  });
+
+  it('builds monthly .xlsx Excel buffer and maps expense categories accurately', async () => {
+    expect(mapExpenseCategoryToExcelKey('Toshkent magistral')).toBe('toshkentMagistral');
+    expect(mapExpenseCategoryToExcelKey('Viloyat magistral')).toBe('viloyatMagistral');
+    expect(mapExpenseCategoryToExcelKey('Ichki magistral taksi')).toBe('ichkiMagistralTaksi');
+    expect(mapExpenseCategoryToExcelKey('Yetkazib berish')).toBe('dostavka');
+    expect(mapExpenseCategoryToExcelKey('Arenda')).toBe('arenda');
+    expect(mapExpenseCategoryToExcelKey('Oylik')).toBe('oylik');
+
+    const buf = await buildMonthlyExcelBuffer({
+      title: 'Qarshi dekabr oyi hisoboti',
+      days: Array.from({ length: 31 }, (_, i) => ({
+        day: i + 1,
+        toshkentMagistral: i === 0 ? 1000000 : 0,
+        viloyatMagistral: i === 0 ? 150000 : 0,
+        ichkiMagistralTaksi: i === 0 ? 20000 : 0,
+        dostavka: i === 0 ? 25000 : 0,
+        zakasSoni: i === 0 ? 1 : 0,
+        prochiRasxod: 0,
+        qoshimchaRasxod: 0,
+        arenda: 0,
+        oylik: 0,
+        naqdTushum: i === 0 ? 500000 : 0,
+        clickTushum: 0,
+      })),
+    });
+
+    expect(Buffer.isBuffer(buf)).toBe(true);
+    expect(buf.length).toBeGreaterThan(2000);
+    // XLSX files are ZIP archives starting with PK (0x50 0x4B)
+    expect(buf[0]).toBe(0x50);
+    expect(buf[1]).toBe(0x4b);
   });
 });
