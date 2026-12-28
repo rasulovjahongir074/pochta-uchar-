@@ -166,7 +166,9 @@ async function bootstrap(): Promise<void> {
   });
   scheduler.start();
 
+  let shuttingDown = false;
   const shutdown = async (signal: string): Promise<void> => {
+    shuttingDown = true;
     logger.info({ signal }, 'Shutting down gracefully...');
     scheduler.stop();
     await bot.stop();
@@ -178,11 +180,27 @@ async function bootstrap(): Promise<void> {
   process.once('SIGINT', () => void shutdown('SIGINT'));
   process.once('SIGTERM', () => void shutdown('SIGTERM'));
 
-  await bot.start({
-    onStart: (botInfo) => {
-      logger.info({ username: botInfo.username }, 'Telegram bot started');
-    },
-  });
+  await bot.api.deleteWebhook({ drop_pending_updates: false }).catch(() => {});
+
+  for (let attempt = 1; attempt <= 10; attempt++) {
+    try {
+      await bot.start({
+        onStart: (botInfo) => {
+          logger.info({ username: botInfo.username, attempt }, 'Telegram bot started');
+        },
+      });
+      break;
+    } catch (err) {
+      if (shuttingDown) break;
+      const msg = err instanceof Error ? err.message : String(err);
+      if (msg.includes('409') && attempt < 10) {
+        logger.warn({ attempt, msg }, 'Telegram 409 conflict during deploy overlap, retrying in 3s...');
+        await new Promise((r) => setTimeout(r, 3000));
+        continue;
+      }
+      throw err;
+    }
+  }
 }
 
 bootstrap().catch(async (err) => {

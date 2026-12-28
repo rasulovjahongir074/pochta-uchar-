@@ -28,6 +28,26 @@ function formatError(err: unknown): string {
 export function createSettingsHandlers(deps: SettingsHandlerDeps): Composer<BotContext> {
   const composer = new Composer<BotContext>();
 
+  composer.on('my_chat_member', async (ctx) => {
+    const chat = ctx.myChatMember.chat;
+    if (chat.type !== 'group' && chat.type !== 'supergroup') return;
+    const status = ctx.myChatMember.new_chat_member.status;
+    if (status !== 'member' && status !== 'administrator') return;
+    if (ctx.authUser?.role !== 'ADMIN') return;
+
+    try {
+      await setBranchArchiveGroup(ctx.authUser.branchId, chat.id.toString());
+      await ctx.api.sendMessage(
+        chat.id,
+        '✅ *Ushbu guruh UCHAR EXPRESS arxiv guruhi sifatida avtomatik ulandi!*\n' +
+          'Endi har bir zakas, Click cheki va xarajat cheki rasmi izohlari bilan shu yerga yuboriladi.',
+        { parse_mode: 'Markdown' }
+      );
+    } catch {
+      // Ignore if bot lacks permission to send message yet
+    }
+  });
+
   composer.command(['guruh', 'setgroup'], requireRole('ADMIN'), async (ctx) => {
     const isGroup = ctx.chat?.type === 'group' || ctx.chat?.type === 'supergroup';
     if (!isGroup) {
