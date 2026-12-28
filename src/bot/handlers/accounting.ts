@@ -1195,15 +1195,14 @@ export function createAccountingHandlers(deps: AccountingHandlerDeps): Composer<
         if (closing.openingBalance.gt(ZERO)) {
           bossLines.push(`• Boshlang‘ich qoldiq: ${formatUzs(closing.openingBalance)}`);
         }
-        bossLines.push(`• ➕ Naqd tushum: ${formatUzs(closing.cashRevenue)}`);
+        bossLines.push(
+          `• ➕ Naqd tushum: ${formatUzs(closing.cashRevenue.minus(closing.refundsOut))}`
+        );
         if (closing.cashInflows.gt(ZERO)) {
           bossLines.push(`• ➕ Kirimlar: ${formatUzs(closing.cashInflows)}`);
         }
         if (closing.cashExpenses.gt(ZERO)) {
           bossLines.push(`• ➖ Naqd xarajatlar: ${formatUzs(closing.cashExpenses)}`);
-        }
-        if (closing.refundsOut.gt(ZERO)) {
-          bossLines.push(`• ➖ Qaytarishlar: ${formatUzs(closing.refundsOut)}`);
         }
         if (closing.transfersOut.gt(ZERO)) {
           bossLines.push(`• ➖ Topshirilgan/o‘tkazilgan: ${formatUzs(closing.transfersOut)}`);

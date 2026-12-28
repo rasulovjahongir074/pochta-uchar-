@@ -194,7 +194,7 @@ export class DailyReminderScheduler {
           ...(closing.openingBalance.gt(0)
             ? [`• Boshlang‘ich: ${formatUzs(closing.openingBalance)}`]
             : []),
-          `• ➕ Naqd tushum: ${formatUzs(closing.cashRevenue)}`,
+          `• ➕ Naqd tushum: ${formatUzs(closing.cashRevenue.minus(closing.refundsOut))}`,
           ...(closing.cashInflows.gt(0) ? [`• ➕ Kirimlar: ${formatUzs(closing.cashInflows)}`] : []),
           ...(closing.cashExpenses.gt(0)
             ? [`• ➖ Xarajatlar: ${formatUzs(closing.cashExpenses)}`]
