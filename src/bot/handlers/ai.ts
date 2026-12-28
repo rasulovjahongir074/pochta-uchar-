@@ -33,7 +33,9 @@ export function createAiHandlers(deps: AiHandlerDeps): Composer<BotContext> {
       .text('💬 Director AI (Savol)', 'ai:director')
       .row()
       .text('📦 Parcel AI', 'ai:parcel')
-      .text('🚨 Alert AI', 'ai:alerts');
+      .text('🚨 Alert AI', 'ai:alerts')
+      .row()
+      .text('🔍 Kamomad sababini tekshirish', 'ai:discrepancy');
 
     await ctx.reply(
       '🤖 *UCHAR EXPRESS AI Yordamchi*\n\n' +
@@ -41,6 +43,18 @@ export function createAiHandlers(deps: AiHandlerDeps): Composer<BotContext> {
         'Bo‘limni tanlang:',
       { parse_mode: 'Markdown', reply_markup: kb }
     );
+  });
+
+  composer.callbackQuery('ai:discrepancy', async (ctx) => {
+    await ctx.answerCallbackQuery({ text: 'AI tekshirmoqda...' });
+    try {
+      const text = await deps.financeAi.investigateDiscrepancy(ctx.authUser!);
+      await ctx.reply(text, { parse_mode: 'Markdown' }).catch(async () => {
+        await ctx.reply(text.replace(/[*_`]/g, ''));
+      });
+    } catch (err) {
+      await ctx.reply(formatAiError(err));
+    }
   });
 
   composer.callbackQuery('ai:finance', requireRole('ADMIN'), async (ctx) => {

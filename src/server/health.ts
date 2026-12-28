@@ -502,6 +502,16 @@ export function createAppServer(deps: AppServerDeps): Server {
           return;
         }
 
+        if (req.method === 'GET' && pathname === '/api/admin/ai/discrepancy') {
+          if (!deps.financeAi) {
+            sendJson(res, 503, { error: 'AI servislari ulanmagan.' });
+            return;
+          }
+          const analysis = await deps.financeAi.investigateDiscrepancy(adminActor);
+          sendJson(res, 200, { analysis });
+          return;
+        }
+
         if (req.method === 'GET' && pathname === '/api/admin/ai/summary') {
           if (!deps.financeAi || !deps.alertAi) {
             sendJson(res, 503, { error: 'AI servislari ulanmagan.' });

@@ -150,6 +150,15 @@ export function renderDashboardPage(branchName: string): string {
       });
     }
 
+    async function checkDiscrepancyAi() {
+      const box = document.getElementById('closingAiBox');
+      box.classList.remove('hidden');
+      box.textContent = '🤖 AI kamomad sababini tekshirmoqda...';
+      const res = await fetch('/api/admin/ai/discrepancy');
+      const d = await res.json();
+      box.textContent = res.ok ? d.analysis : (d.error || 'Xatolik');
+    }
+
     async function loadAi() {
       const box = document.getElementById('aiSummary');
       box.textContent = 'Tahlil qilinmoqda...';
@@ -364,9 +373,11 @@ export function renderDashboardPage(branchName: string): string {
                     <button class="btn btn-green" onclick="apiPost('/api/admin/closings/\${c.id}/review',{decision:'APPROVED'})">✅ Qabul qildim</button>
                     <button class="btn btn-red" onclick="apiPost('/api/admin/closings/\${c.id}/review',{decision:'REJECTED'})">❌ Rad etish</button>
                   \` : ''}
+                  \${(Number(c.shortageAmount) > 0 || Number(c.surplusAmount) > 0) ? \`<button class="btn btn-primary" onclick="checkDiscrepancyAi()">🤖 AI Tekshiruv</button>\` : ''}
                 </td>
               </tr>\`).join('')}
           </table>
+          <pre id="closingAiBox" class="hidden" style="white-space:pre-wrap;background:#0b1220;padding:12px;border-radius:8px;margin-top:12px"></pre>
         </div>\`;
 
       // 5. Xodimlar

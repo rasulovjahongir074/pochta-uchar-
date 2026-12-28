@@ -1183,9 +1183,15 @@ export function createAccountingHandlers(deps: AccountingHandlerDeps): Composer<
         }
         const bossReportText = bossLines.join('\n');
 
+        const hasDiff = closing.shortageAmount.gt(ZERO) || closing.surplusAmount.gt(ZERO);
         await ctx.reply(
           `${bossReportText}\n\n_Ushbu hisobotni boshliqqa uzatishingiz mumkin. Administratorlarga ham yuborildi._`,
-          { parse_mode: 'Markdown' }
+          {
+            parse_mode: 'Markdown',
+            reply_markup: hasDiff
+              ? new InlineKeyboard().text('🤖 Kamomad sababini AI bilan tekshirish', 'ai:discrepancy')
+              : undefined,
+          }
         );
 
         // Notify active branch admins automatically (except self)
@@ -1199,6 +1205,9 @@ export function createAccountingHandlers(deps: AccountingHandlerDeps): Composer<
           const reviewKb = new InlineKeyboard()
             .text('✅ Qabul qildim', `close_rev:APPROVED:${closing.id}`)
             .text('❌ Rad etish', `close_rev:REJECTED:${closing.id}`);
+          if (hasDiff) {
+            reviewKb.row().text('🤖 Kamomad sababini AI tekshiruv', 'ai:discrepancy');
+          }
 
           const plainBossText = bossReportText.replace(/\*/g, '');
           for (const admin of branchUsers) {
