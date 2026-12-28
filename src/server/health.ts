@@ -116,7 +116,15 @@ export function createAppServer(deps: AppServerDeps): Server {
         pathname === '/telegram-webhook' &&
         deps.telegramWebhookHandler
       ) {
-        await deps.telegramWebhookHandler(req, res);
+        try {
+          await deps.telegramWebhookHandler(req, res);
+        } catch (whErr) {
+          logger.error({ err: whErr }, 'Telegram webhook handler error');
+          if (!res.headersSent) {
+            res.writeHead(200, { 'Content-Type': 'text/plain' });
+            res.end('OK');
+          }
+        }
         return;
       }
 

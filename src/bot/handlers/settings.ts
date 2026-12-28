@@ -61,12 +61,16 @@ export function createSettingsHandlers(deps: SettingsHandlerDeps): Composer<BotC
       return;
     }
 
-    await setBranchArchiveGroup(ctx.authUser!.branchId, ctx.chat.id.toString());
-    await ctx.reply(
-      '✅ *Ushbu guruh UCHAR EXPRESS arxiv guruhi sifatida ulandi!*\n' +
-        'Endi har bir zakas, Click cheki va xarajat cheki rasmi izohlari bilan shu guruhga yuboriladi.',
-      { parse_mode: 'Markdown' }
-    );
+    try {
+      await setBranchArchiveGroup(ctx.authUser!.branchId, ctx.chat.id.toString());
+      await ctx.reply(
+        '✅ *Ushbu guruh UCHAR EXPRESS arxiv guruhi sifatida ulandi!*\n' +
+          'Endi har bir zakas, Click cheki va xarajat cheki rasmi izohlari bilan shu guruhga yuboriladi.',
+        { parse_mode: 'Markdown' }
+      );
+    } catch (err) {
+      await ctx.reply(formatError(err));
+    }
   });
 
   composer.hears(MENU_LABELS.SETTINGS, requireRole('ADMIN'), async (ctx) => {
