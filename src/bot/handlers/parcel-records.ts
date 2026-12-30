@@ -741,10 +741,10 @@ export function createParcelRecordHandlers(
 
     const kb = new InlineKeyboard();
     if (record.paymentMethod === 'CLICK' && record.paymentId) {
-      kb.text('📸 Click cheki rasmini yuklash', `clk_photo:${record.paymentId}`)
-        .row()
-        .text('🚕 Shopirga naqd berildi (Taksi)', `clk_taxi:${record.parcelCode}`)
-        .row();
+      kb.text('📸 Click cheki rasmini yuklash', `clk_photo:${record.paymentId}`).row();
+    }
+    if (record.paymentMethod === 'CLICK' || record.paymentMethod === 'CASH') {
+      kb.text('🚕 Shopirga naqd berildi (Taksi)', `clk_taxi:${record.parcelCode}`).row();
     }
     kb.text('↩️ Bekor qilish (Xato)', `zk_cancel:${record.parcelCode}`);
 
