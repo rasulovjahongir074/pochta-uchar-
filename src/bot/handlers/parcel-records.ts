@@ -741,7 +741,10 @@ export function createParcelRecordHandlers(
 
     const kb = new InlineKeyboard();
     if (record.paymentMethod === 'CLICK' && record.paymentId) {
-      kb.text('📸 Click cheki rasmini yuklash', `clk_photo:${record.paymentId}`).row();
+      kb.text('📸 Click cheki rasmini yuklash', `clk_photo:${record.paymentId}`)
+        .row()
+        .text('🚕 Shopirga naqd berildi (Taksi)', `clk_taxi:${record.parcelCode}`)
+        .row();
     }
     kb.text('↩️ Bekor qilish (Xato)', `zk_cancel:${record.parcelCode}`);
 
@@ -836,6 +839,19 @@ export function createParcelRecordHandlers(
       await ctx.answerCallbackQuery({ text: 'Xatolik', show_alert: true });
       await ctx.reply(formatError(err));
     }
+  });
+
+  composer.callbackQuery(/^clk_taxi:(.+)$/, async (ctx) => {
+    const parcelCode = ctx.match[1]!;
+    const { setPendingStep } = await import('../scenes/conversation-state');
+    setPendingStep(ctx.from.id, { action: 'CLICK_TAXI_CASH_OUT', parcelCode });
+    await ctx.answerCallbackQuery();
+    await ctx.reply(
+      `🚕 *Zakas #${parcelCode} — Shopirga naqd berilgan taksi puli*\n\n` +
+        `Qancha naqd berdingiz? (masalan: \`25000\` yoki \`25\`)\n` +
+        `_(Bekor qilish: /cancel)_`,
+      { parse_mode: 'Markdown' }
+    );
   });
 
   composer.callbackQuery(/^zk_cancel:(.+)$/, async (ctx) => {

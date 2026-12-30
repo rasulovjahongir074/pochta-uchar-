@@ -23,6 +23,7 @@ export type PendingActionType =
   | 'CUSTOMER_QR_SCAN'
   | 'PARCEL_SEARCH_TRACKING'
   | 'PARCEL_CREATE'
+  | 'CLICK_TAXI_CASH_OUT'
   | 'AI_DIRECTOR_QUESTION';
 
 export interface PendingStep {
@@ -32,6 +33,7 @@ export interface PendingStep {
   paymentId?: string;
   expenseId?: string;
   expenseCategory?: string;
+  parcelCode?: string;
   debtId?: string;
   createdAt: number;
 }

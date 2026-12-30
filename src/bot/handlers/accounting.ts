@@ -1044,6 +1044,39 @@ export function createAccountingHandlers(deps: AccountingHandlerDeps): Composer<
         return;
       }
 
+      if (step.action === 'CLICK_TAXI_CASH_OUT' && step.parcelCode) {
+        const own = await deps.cashService.getOrCreateEmployeeCashAccount(user);
+        const expense = await deps.expenseService.recordExpense(user, {
+          amount,
+          category: 'Ichki magistral taksi',
+          source: 'BRANCH_CASH',
+          paymentMethod: 'CASH',
+          cashAccountId: own.id,
+          note: `Zakas #${step.parcelCode} taksi (mijoz Click orqali tashlagan)${note ? ` — ${note}` : ''}`,
+        });
+        clearPendingStep(ctx.from.id);
+        const expectedStr = await notifyCashBalanceUpdate({
+          api: ctx.api,
+          actor: user,
+          userService: deps.userService,
+          cashService: deps.cashService,
+          cashAccountId: own.id,
+          actionLabel: `-${formatUzs(expense.amount)} (Taksi #${step.parcelCode})`,
+        });
+        await ctx.reply(
+          `✅ *Shopirga berilgan taksi puli kassadan ayrildi!*\n` +
+            `• Zakas ID: \`${step.parcelCode}\`\n` +
+            `• Summa: ${formatUzs(expense.amount)}\n` +
+            `• Turi: Ichki magistral taksi` +
+            (expectedStr ? `\n• 💵 Kassada bo‘lishi kerak: *${expectedStr}*` : ''),
+          {
+            parse_mode: 'Markdown',
+            reply_markup: new InlineKeyboard().text('↩️ Bekor qilish (Xato)', `exp_del:${expense.id}`),
+          }
+        );
+        return;
+      }
+
       if (step.action === 'EXPENSE_BRANCH_CASH' || step.action === 'EXPENSE_PERSONAL') {
         const [parsedCat = 'Prochi rasxod', ...rest] = note.split(/\s+/).filter(Boolean);
         const category = step.expenseCategory ?? parsedCat;
