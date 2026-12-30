@@ -976,7 +976,10 @@ export function createParcelRecordHandlers(
     const state = getWizard(ctx.from.id);
     const text = ctx.message.text.trim();
     if (!state) {
-      if (/^\d{5,12}$/.test(text) || /^ZK-[A-Z0-9-]+$/i.test(text)) {
+      if (
+        !getPendingStep(ctx.from.id) &&
+        (/^\d{5,12}$/.test(text) || /^ZK-[A-Z0-9-]+$/i.test(text))
+      ) {
         try {
           await sendZakasSearchResult(ctx, text);
           return;
