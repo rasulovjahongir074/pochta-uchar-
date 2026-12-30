@@ -1,5 +1,7 @@
 import { AuthUser } from '../../types/bot';
 import { formatUzs } from '../../accounting/calculations/money';
+import { getDayRange } from '../../accounting/closing/daily-closing.service';
+import { getPrismaClient } from '../../database/prisma';
 import { ReportService } from '../../modules/reports/report.service';
 import { LlmClient } from '../openai-client';
 
@@ -29,24 +31,83 @@ export class DirectorAiService {
       this.reportService.generateReport(actor, 'WEEKLY'),
     ]);
 
+    let bugungiZakaslar: Array<{
+      id: string;
+      summa: string;
+      usul: string;
+      holat: string;
+      izoh: string | null;
+    }> = [];
+    let bugungiXarajatlar: Array<{
+      turi: string;
+      summa: string;
+      holat: string;
+      izoh: string | null;
+    }> = [];
+
+    try {
+      const { from, to } = getDayRange(new Date());
+      const prisma = getPrismaClient();
+      const [pRows, eRows] = await Promise.all([
+        prisma.parcelRecord.findMany({
+          where: { branchId: actor.branchId, createdAt: { gte: from, lte: to } },
+          select: {
+            parcelCode: true,
+            amountReceived: true,
+            paymentMethod: true,
+            status: true,
+            notes: true,
+          },
+          orderBy: { createdAt: 'desc' },
+          take: 40,
+        }),
+        prisma.expense.findMany({
+          where: { branchId: actor.branchId, expenseDate: { gte: from, lte: to } },
+          select: {
+            category: true,
+            amount: true,
+            approvalStatus: true,
+            note: true,
+          },
+          orderBy: { expenseDate: 'desc' },
+          take: 30,
+        }),
+      ]);
+      bugungiZakaslar = pRows.map((p) => ({
+        id: p.parcelCode,
+        summa: p.amountReceived.toString(),
+        usul: p.paymentMethod,
+        holat: p.status,
+        izoh: p.notes,
+      }));
+      bugungiXarajatlar = eRows.map((e) => ({
+        turi: e.category,
+        summa: e.amount.toString(),
+        holat: e.approvalStatus,
+        izoh: e.note,
+      }));
+    } catch {
+      // Non-fatal if DB unavailable in unit tests
+    }
+
     const groundedFacts = {
       bugun: {
         naqdTushum: daily.revenue.cashGross.toFixed(2),
         clickSofTushum: daily.click.netClickRevenue.toFixed(2),
-        posilkaCod: daily.revenue.parcelCodTotal.toFixed(2),
-        xizmatDaromadi: daily.revenue.serviceIncomeTotal.toFixed(2),
-        xarajatlar: daily.expenses.total.toFixed(2),
+        xarajatlar: daily.expenses.branchCashTotal.toFixed(2),
+        kassadaBolishiKerak: daily.cashAccounts
+          .reduce((s, a) => s + Number(a.expectedBalance), 0)
+          .toFixed(2),
         kamomad: daily.closings.shortageTotal.toFixed(2),
         ortiqchaPul: daily.closings.surplusTotal.toFixed(2),
       },
       haftalik: {
         naqdTushum: weekly.revenue.cashGross.toFixed(2),
         clickSofTushum: weekly.click.netClickRevenue.toFixed(2),
-        xizmatDaromadi: weekly.revenue.serviceIncomeTotal.toFixed(2),
         xarajatlar: weekly.expenses.total.toFixed(2),
       },
-      posilkalar: daily.parcels,
-      mijozlar: daily.customers,
+      bugungiZakaslar,
+      bugungiXarajatlar,
       kassalar: daily.cashAccounts.map((a) => ({
         nomi: a.name,
         qoldiq: a.expectedBalance.toFixed(2),
@@ -76,9 +137,11 @@ export class DirectorAiService {
       {
         role: 'system',
         content:
-          'Sen UCHAR EXPRESS rahbarining AI yordamchisisan. ' +
-          'Faqat berilgan bazadagi haqiqiy raqamlar asosida o‘zbek tilida javob ber. ' +
-          'Agar savolga javob berilgan ma’lumotlarda bo‘lmasa, buni ochiq ayt. Hech qachon taxmin qilma.',
+          'Sen UCHAR EXPRESS pochta filialining aqlli kassa yordamchisisan. ' +
+          'Foydalanuvchi oddiy tilda zakaslar, Click, naqd kassa, xarajatlar, chegirma yoki shafyorga berilgan pullar haqida so‘raydi. ' +
+          'Faqat berilgan JSON ma’lumotlarga (bugungiZakaslar, bugungiXarajatlar, kassalar) asoslanib, ' +
+          'JUDA SODDA o‘zbek tilida, aniq arifmetika bilan tushuntirib ber va qaysi zakasda xato bo‘lgan bo‘lishi mumkinligini ko‘rsat. ' +
+          'Hech qachon raqam o‘ylab topma va bazani o‘zing o‘zgartiraman dema.',
       },
       {
         role: 'user',

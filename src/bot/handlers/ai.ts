@@ -101,6 +101,26 @@ export function createAiHandlers(deps: AiHandlerDeps): Composer<BotContext> {
     }
   });
 
+  composer.command('ai', requireRole('ADMIN'), async (ctx) => {
+    const q = (ctx.match ?? '').trim();
+    if (!q) {
+      if (ctx.from) {
+        setPendingStep(ctx.from.id, { action: 'AI_DIRECTOR_QUESTION' });
+      }
+      await ctx.reply(
+        'Savolingizni yozing (masalan: _#1235961 nega unday chiqdi?_ yoki _Kassada nega 367 ming?_):',
+        { parse_mode: 'Markdown' }
+      );
+      return;
+    }
+    try {
+      const res = await deps.directorAi.ask(ctx.authUser!, q);
+      await ctx.reply(res.answer);
+    } catch (err) {
+      await ctx.reply(formatAiError(err));
+    }
+  });
+
   composer.on('message:text', async (ctx, next) => {
     const step = getPendingStep(ctx.from.id);
     if (!step || step.action !== 'AI_DIRECTOR_QUESTION') {
