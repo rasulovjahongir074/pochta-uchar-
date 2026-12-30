@@ -3,6 +3,7 @@ import { BotContext } from '../../types/bot';
 import { MENU_LABELS } from '../keyboards/main-menu';
 import { BranchFinancialReport, ReportService } from '../../modules/reports/report.service';
 import { generateMonthlyExcelForBranch } from '../../modules/reports/monthly-excel.service';
+import { sendDailyPhonesToArchiveGroup } from '../../modules/notifications/group-archive.helper';
 import { getPrismaClient } from '../../database/prisma';
 import { formatUzs, ZERO } from '../../accounting/calculations/money';
 
@@ -55,7 +56,10 @@ export function createReportHandlers(reportService: ReportService): Composer<Bot
       .text('📥 Bugungi CSV eksport', 'rep_csv:DAILY')
       .text('📥 Oylik Excel (.xlsx)', 'rep_xlsx');
     if (isAdmin) {
-      kb.row().text('📦 Zakaslar hisoboti (Bugun)', 'rep:ZAKAS_TODAY');
+      kb.row()
+        .text('📦 Zakaslar hisoboti (Bugun)', 'rep:ZAKAS_TODAY')
+        .row()
+        .text('📞 Telefonlarni guruhga yuborish', 'rep_phones_group');
     }
     return kb;
   };
@@ -106,6 +110,45 @@ export function createReportHandlers(reportService: ReportService): Composer<Bot
       caption: `📊 *${title}*`,
       parse_mode: 'Markdown',
     });
+  });
+
+  composer.callbackQuery('rep_phones_group', async (ctx) => {
+    await ctx.answerCallbackQuery();
+    const user = ctx.authUser!;
+    try {
+      const res = await sendDailyPhonesToArchiveGroup({
+        api: ctx.api,
+        branchId: user.branchId,
+      });
+      if (!res.sent) {
+        await ctx.reply(`ℹ️ ${res.reason ?? 'Yuborilmadi.'}`);
+        return;
+      }
+      await ctx.reply(`✅ Bugungi *${res.count} ta* telefon raqam arxiv guruhga yuborildi!`, {
+        parse_mode: 'Markdown',
+      });
+    } catch (err) {
+      await ctx.reply(`❌ Xatolik: ${err instanceof Error ? err.message : 'Yuborib bo‘lmadi'}`);
+    }
+  });
+
+  composer.command('telefonlar', async (ctx) => {
+    const user = ctx.authUser!;
+    try {
+      const res = await sendDailyPhonesToArchiveGroup({
+        api: ctx.api,
+        branchId: user.branchId,
+      });
+      if (!res.sent) {
+        await ctx.reply(`ℹ️ ${res.reason ?? 'Yuborilmadi.'}`);
+        return;
+      }
+      await ctx.reply(`✅ Bugungi *${res.count} ta* telefon raqam arxiv guruhga yuborildi!`, {
+        parse_mode: 'Markdown',
+      });
+    } catch (err) {
+      await ctx.reply(`❌ Xatolik: ${err instanceof Error ? err.message : 'Yuborib bo‘lmadi'}`);
+    }
   });
 
   return composer;

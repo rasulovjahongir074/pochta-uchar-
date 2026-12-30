@@ -8,6 +8,7 @@ import {
 import { CashService } from '../cash/cash.service';
 import { formatUzs } from '../../accounting/calculations/money';
 import { getLogger } from '../../utils/logger';
+import { sendDailyPhonesToArchiveGroup } from './group-archive.helper';
 import { AuthUser } from '../../types/bot';
 
 export interface SchedulerDeps {
@@ -77,6 +78,7 @@ export class DailyReminderScheduler {
       if (hour >= this.autoCloseHour && this.lastAutoCloseDate !== dateKey) {
         this.lastAutoCloseDate = dateKey;
         await this.autoCloseUnclosedRegisters(now);
+        await this.sendDailyPhonesToGroups(now);
       }
 
       if (hour >= this.summaryHour && this.lastSummaryDate !== dateKey) {
@@ -232,6 +234,27 @@ export class DailyReminderScheduler {
     }
 
     return closedCount;
+  }
+
+  async sendDailyPhonesToGroups(now: Date = new Date()): Promise<number> {
+    const branches = await this.deps.prisma.branch.findMany({
+      where: { isActive: true, archiveGroupId: { not: null } },
+      select: { id: true },
+    });
+    let sent = 0;
+    for (const b of branches) {
+      try {
+        const res = await sendDailyPhonesToArchiveGroup({
+          api: this.deps.api,
+          branchId: b.id,
+          date: now,
+        });
+        if (res.sent) sent += 1;
+      } catch {
+        // Non-fatal
+      }
+    }
+    return sent;
   }
 
   async sendAdminDailySummaries(now: Date = new Date()): Promise<number> {
