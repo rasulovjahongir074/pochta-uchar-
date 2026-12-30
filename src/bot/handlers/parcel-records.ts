@@ -461,24 +461,21 @@ export function createParcelRecordHandlers(
                   .row();
               }
             }
-            kb.text(`✅ Faqat ID: ${cleanCode}`, `zk_ocr_id:${cleanCode}`);
+            kb.text(`✏️ Boshqa summa`, `zk_ocr_id:${cleanCode}`);
             await ctx.reply(
-              `✅ Rasm qabul qilindi.\n\n🤖 *AI rasmdan topdi:*\n` +
-                `• Zakas ID: \`${cleanCode}\`\n` +
-                (activeState.ocrRecipientPhone || activeState.ocrRecipientName
-                  ? `• 📞 Qabul qiluvchi: ${activeState.ocrRecipientName ?? ''} ${activeState.ocrRecipientPhone ? `\`${activeState.ocrRecipientPhone}\`` : ''}\n`
+              `🤖 *#${cleanCode}*` +
+                (activeState.ocrRecipientPhone
+                  ? ` | 📞 \`${activeState.ocrRecipientPhone}\``
                   : '') +
+                `\n` +
                 (activeState.ocrIsPaid
-                  ? `• Holat: ✅ *To‘langan* (mijozdan pul olinmaydi: 0 so‘m)\n` +
-                    (activeState.ocrHasDelivery
-                      ? `• 🚚 Yetkazib berish: -25 000 so‘m xarajat\n`
-                      : '')
+                  ? `• ✅ *To‘langan* (0 so‘m)` +
+                    (activeState.ocrHasDelivery ? ` | 🚚 -25k xarajat` : '')
                   : activeState.ocrRawAmount
                     ? activeState.ocrHasDelivery && Number(activeState.ocrRawAmount) >= 25000
-                      ? `• Yorliqdagi narx: ${formatUzs(activeState.ocrRawAmount)}\n• 🚚 Yetkazib berish: -25 000 so‘m\n• 🏃 *O‘zi olib ketdi (25k kam): ${formatUzs(activeState.ocrAmount!)}*\n`
-                      : `• Ko‘ringan summa: ${formatUzs(activeState.ocrAmount!)}\n`
-                    : '') +
-                `\n1 bosishda saqlang yoki ID ni tasdiqlang:`,
+                      ? `• Narx: ${formatUzs(activeState.ocrRawAmount)} | 🚚 -25k\n• 🏃 O‘zi olib ketdi: *${formatUzs(activeState.ocrAmount!)}*`
+                      : `• Summa: *${formatUzs(activeState.ocrAmount!)}*`
+                    : ''),
               { parse_mode: 'Markdown', reply_markup: kb }
             );
             return;
@@ -741,23 +738,25 @@ export function createParcelRecordHandlers(
 
     const kb = new InlineKeyboard();
     if (record.paymentMethod === 'CLICK' && record.paymentId) {
-      kb.text('📸 Click cheki rasmini yuklash', `clk_photo:${record.paymentId}`).row();
+      kb.text('📸 Click cheki', `clk_photo:${record.paymentId}`).row();
     }
     if (record.paymentMethod === 'CLICK' || record.paymentMethod === 'CASH') {
-      kb.text('🚕 Shopirga naqd berildi (Taksi)', `clk_taxi:${record.parcelCode}`).row();
+      kb.text('🚕 Taksi', `clk_taxi:${record.parcelCode}`);
     }
-    kb.text('↩️ Bekor qilish (Xato)', `zk_cancel:${record.parcelCode}`);
+    kb.text('↩️ Bekor', `zk_cancel:${record.parcelCode}`);
+
+    const methodLabel =
+      record.paymentMethod === 'CASH'
+        ? 'Naqd'
+        : record.paymentMethod === 'CLICK'
+          ? 'Click'
+          : 'To‘lovsiz';
 
     await ctx.reply(
-      `✅ *Zakas muvaffaqiyatli ro‘yxatga olindi!*\n\n` +
-        `• Zakas ID: \`${record.parcelCode}\`\n` +
-        `• Summa: ${formatUzs(record.amountReceived)}\n` +
-        `• To‘lov turi: ${record.paymentMethod}\n` +
-        (record.recipientPhone || record.recipientName
-          ? `• 📞 Qabul qiluvchi: ${record.recipientName ?? ''} ${record.recipientPhone ? `\`${record.recipientPhone}\`` : ''}\n`
-          : '') +
-        (record.notes ? `• Izoh: ${record.notes}\n` : '') +
-        `• Xodim: ${user.fullName}` +
+      `✅ *Saqlandi:* \`#${record.parcelCode}\`\n` +
+        `• Summa: *${formatUzs(record.amountReceived)}* (${methodLabel})` +
+        (record.recipientPhone ? `\n• 📞 Tel: \`${record.recipientPhone}\`` : '') +
+        (record.notes ? `\n• 📝 ${record.notes}` : '') +
         expLine +
         cashLine,
       { parse_mode: 'Markdown', reply_markup: kb }
