@@ -17,6 +17,8 @@ export const ParcelOcrSchema = z
       .nullable()
       .optional()
       .transform((v) => v === true || String(v).toLowerCase() === 'true'),
+    recipientName: NullableStringOrNumber,
+    recipientPhone: NullableStringOrNumber,
     paymentStatusText: NullableStringOrNumber,
     isPaid: z
       .union([z.boolean(), z.string()])
@@ -30,6 +32,9 @@ export const ParcelOcrSchema = z
     const textSaysPaid = !textSaysUnpaid && status.includes('tolangan');
     return {
       ...data,
+      recipientPhone: data.recipientPhone
+        ? data.recipientPhone.replace(/[^\d+]/g, '') || null
+        : null,
       isPaid: textSaysUnpaid ? false : textSaysPaid ? true : data.isPaid,
     };
   });
@@ -61,6 +66,8 @@ export class ParcelOcrService {
             '- trackingNumber: shtrix-kod yoki tracking raqami (yo‘q bo‘lsa null)\n' +
             '- visibleAmount: "Jami:" yoki "Narx:" yonidagi summa faqat raqamda, vergul/bo‘shliqsiz (masalan "71000", yo‘q bo‘lsa null)\n' +
             '- hasDeliveryService: agar yorliqning pastida "Servislar : Yetkazib berish" yoki "Yetkazib berish" yozuvi bo‘lsa true, bo‘lmasa false\n' +
+            '- recipientName: "Qabul qiluvchi" bo‘limidagi "Ism :" yonidagi ism (yo‘q bo‘lsa null)\n' +
+            '- recipientPhone: "Qabul qiluvchi" bo‘limidagi "Tel :" yonidagi telefon raqami faqat raqamlarda (masalan "941729502", Yuboruvchi telefonini OLMA! yo‘q bo‘lsa null)\n' +
             '- paymentStatusText: "Narx :" qatori ostida yozilgan aniq so‘zni ko‘chirib yoz ("To\'langan" yoki "To\'lanmagan", yo‘q bo‘lsa null)\n' +
             '- isPaid: DIQQAT! Yorliqda "Narx :" ostida "To\'langan" (qisqa so‘z, "ma" yo‘q) deb yozilgan bo‘lsa true; agar "To\'lanmagan" ("ma" bor) deb yozilgan bo‘lsa false. Rasm 90° yoki 180° burilgan bo‘lsa ham diqqat bilan o‘qi.',
         },

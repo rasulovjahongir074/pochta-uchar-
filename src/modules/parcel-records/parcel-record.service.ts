@@ -26,6 +26,8 @@ export interface ParcelRecordDTO {
   amountReceived: Prisma.Decimal;
   paymentMethod: ParcelRecordPaymentMethod;
   paymentId: string | null;
+  recipientName?: string | null;
+  recipientPhone?: string | null;
   notes: string | null;
   status: ParcelRecordStatus;
   createdAt: Date;
@@ -69,6 +71,8 @@ export interface ParcelRecordRepository {
     amountReceived: Prisma.Decimal;
     paymentMethod: ParcelRecordPaymentMethod;
     paymentId?: string | null;
+    recipientName?: string | null;
+    recipientPhone?: string | null;
     notes?: string | null;
     status?: ParcelRecordStatus;
   }): Promise<ParcelRecordDTO>;
@@ -146,6 +150,8 @@ export class ParcelRecordService {
       photoUrl?: string;
       amountReceived: MoneyInput;
       paymentMethod: ParcelRecordPaymentMethod;
+      recipientName?: string;
+      recipientPhone?: string;
       notes?: string;
     }
   ): Promise<ParcelRecordDTO> {
@@ -193,6 +199,8 @@ export class ParcelRecordService {
       amountReceived: amount,
       paymentMethod: effectiveMethod,
       paymentId,
+      recipientName: input.recipientName?.trim() || null,
+      recipientPhone: input.recipientPhone?.trim() || null,
       notes: input.notes?.trim() || null,
     });
 
@@ -248,6 +256,8 @@ export class ParcelRecordService {
       parcelCode: string;
       amountReceived: MoneyInput;
       paymentMethod: ParcelRecordPaymentMethod;
+      recipientName?: string;
+      recipientPhone?: string;
       notes?: string;
     }
   ): Promise<ParcelRecordDTO> {

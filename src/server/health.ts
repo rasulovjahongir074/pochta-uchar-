@@ -335,6 +335,43 @@ export function createAppServer(deps: AppServerDeps): Server {
           return;
         }
 
+        if (req.method === 'GET' && pathname === '/api/admin/export-phones') {
+          const rows = await getPrismaClient().parcelRecord.findMany({
+            where: {
+              branchId: adminActor.branchId,
+              recipientPhone: { not: null },
+              status: { not: 'CANCELLED' },
+            },
+            select: {
+              parcelCode: true,
+              recipientName: true,
+              recipientPhone: true,
+              amountReceived: true,
+              createdAt: true,
+            },
+            orderBy: { createdAt: 'desc' },
+          });
+          const header = ['Zakas ID', 'Qabul qiluvchi', 'Telefon', 'Summa', 'Sana'];
+          const csvLines = [
+            header,
+            ...rows.map((r) => [
+              r.parcelCode,
+              r.recipientName ?? '',
+              r.recipientPhone ?? '',
+              r.amountReceived.toString(),
+              r.createdAt.toISOString().slice(0, 10),
+            ]),
+          ]
+            .map((line) => line.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(','))
+            .join('\n');
+          res.writeHead(200, {
+            'Content-Type': 'text/csv; charset=utf-8',
+            'Content-Disposition': 'attachment; filename="qabul-qiluvchilar-telefon.csv"',
+          });
+          res.end(`\uFEFF${csvLines}`);
+          return;
+        }
+
         if (req.method === 'GET' && pathname === '/api/admin/export-xlsx') {
           const dateParam = parsedUrl.searchParams.get('date');
           const targetDate =

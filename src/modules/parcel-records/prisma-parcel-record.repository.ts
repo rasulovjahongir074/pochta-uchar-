@@ -46,6 +46,8 @@ export class PrismaParcelRecordRepository implements ParcelRecordRepository {
     amountReceived: Prisma.Decimal;
     paymentMethod: ParcelRecordPaymentMethod;
     paymentId?: string | null;
+    recipientName?: string | null;
+    recipientPhone?: string | null;
     notes?: string | null;
     status?: ParcelRecordStatus;
   }): Promise<ParcelRecordDTO> {
@@ -59,6 +61,8 @@ export class PrismaParcelRecordRepository implements ParcelRecordRepository {
         amountReceived: input.amountReceived,
         paymentMethod: input.paymentMethod,
         paymentId: input.paymentId ?? null,
+        recipientName: input.recipientName ?? null,
+        recipientPhone: input.recipientPhone ?? null,
         notes: input.notes ?? null,
         status: input.status ?? ParcelRecordStatus.RECORDED,
       },

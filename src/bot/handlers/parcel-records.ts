@@ -43,6 +43,8 @@ interface ZakasWizardState {
   ocrRawAmount?: string;
   ocrHasDelivery?: boolean;
   ocrIsPaid?: boolean;
+  ocrRecipientName?: string;
+  ocrRecipientPhone?: string;
   autoDeliveryExpenseAmount?: string;
   autoSelfPickup?: boolean;
   amountReceived?: string;
@@ -383,6 +385,8 @@ export function createParcelRecordHandlers(
           const ocr = await ocrDeps.parcelOcr.extractFromPhotoUrl(dataUrl);
           activeState.ocrHasDelivery = ocr.hasDeliveryService;
           activeState.ocrIsPaid = ocr.isPaid;
+          if (ocr.recipientName) activeState.ocrRecipientName = ocr.recipientName;
+          if (ocr.recipientPhone) activeState.ocrRecipientPhone = ocr.recipientPhone;
           if (ocr.isPaid) {
             activeState.ocrRawAmount = '0';
             activeState.ocrAmount = '0';
@@ -461,6 +465,9 @@ export function createParcelRecordHandlers(
             await ctx.reply(
               `✅ Rasm qabul qilindi.\n\n🤖 *AI rasmdan topdi:*\n` +
                 `• Zakas ID: \`${cleanCode}\`\n` +
+                (activeState.ocrRecipientPhone || activeState.ocrRecipientName
+                  ? `• 📞 Qabul qiluvchi: ${activeState.ocrRecipientName ?? ''} ${activeState.ocrRecipientPhone ? `\`${activeState.ocrRecipientPhone}\`` : ''}\n`
+                  : '') +
                 (activeState.ocrIsPaid
                   ? `• Holat: ✅ *To‘langan* (mijozdan pul olinmaydi: 0 so‘m)\n` +
                     (activeState.ocrHasDelivery
@@ -679,6 +686,8 @@ export function createParcelRecordHandlers(
       amountReceived: string;
       paymentMethod: ParcelRecordPaymentMethod;
       autoDelivExp?: string;
+      recipientName?: string;
+      recipientPhone?: string;
       notes?: string;
     }
   ) => {
@@ -696,6 +705,8 @@ export function createParcelRecordHandlers(
           photoFileId: params.photoFileId,
           amountReceived: params.amountReceived,
           paymentMethod: params.paymentMethod,
+          recipientName: params.recipientName,
+          recipientPhone: params.recipientPhone,
           notes: params.notes,
         });
 
@@ -739,6 +750,9 @@ export function createParcelRecordHandlers(
         `• Zakas ID: \`${record.parcelCode}\`\n` +
         `• Summa: ${formatUzs(record.amountReceived)}\n` +
         `• To‘lov turi: ${record.paymentMethod}\n` +
+        (record.recipientPhone || record.recipientName
+          ? `• 📞 Qabul qiluvchi: ${record.recipientName ?? ''} ${record.recipientPhone ? `\`${record.recipientPhone}\`` : ''}\n`
+          : '') +
         (record.notes ? `• Izoh: ${record.notes}\n` : '') +
         `• Xodim: ${user.fullName}` +
         expLine +
@@ -761,6 +775,9 @@ export function createParcelRecordHandlers(
       caption:
         `📦 *ZAKAS #${record.parcelCode}*\n` +
         `• Summa: ${formatUzs(record.amountReceived)} (${record.paymentMethod})\n` +
+        (record.recipientPhone || record.recipientName
+          ? `• 📞 Tel: ${record.recipientName ?? ''} ${record.recipientPhone ?? ''}\n`
+          : '') +
         `• Xodim: ${user.fullName}\n` +
         `• Izoh: ${record.notes || params.notes || '—'}\n` +
         `• Sana: ${tashkentTime}`,
@@ -785,6 +802,8 @@ export function createParcelRecordHandlers(
       const snapshot = {
         photoFileId: state.photoFileId,
         draftId: state.draftId,
+        recipientName: state.ocrRecipientName,
+        recipientPhone: state.ocrRecipientPhone,
       };
       zakasWizardMap.delete(ctx.from.id);
       await ctx.answerCallbackQuery({ text: 'Saqlandi!' });
@@ -808,6 +827,8 @@ export function createParcelRecordHandlers(
         amountReceived: amountReceived!,
         paymentMethod: method as ParcelRecordPaymentMethod,
         autoDelivExp: Number(delivExp) > 0 ? delivExp : undefined,
+        recipientName: snapshot.recipientName,
+        recipientPhone: snapshot.recipientPhone,
         notes: autoNote,
       });
     } catch (err) {
@@ -850,6 +871,9 @@ export function createParcelRecordHandlers(
     await ctx.replyWithPhoto(rec.photoFileId, {
       caption:
         `📦 Zakas ID: ${rec.parcelCode}\n` +
+        (rec.recipientPhone || rec.recipientName
+          ? `📞 Qabul qiluvchi: ${rec.recipientName ?? ''} ${rec.recipientPhone ?? ''}\n`
+          : '') +
         `👤 Xodim: ${rec.employeeName ?? 'Xodim'}\n` +
         `💰 Summa: ${formatUzs(rec.amountReceived)} (${rec.paymentMethod})\n` +
         `📌 Holat: ${rec.status}\n` +
@@ -889,6 +913,8 @@ export function createParcelRecordHandlers(
       amountReceived: state.amountReceived!,
       paymentMethod: state.paymentMethod!,
       autoDelivExp: state.autoDeliveryExpenseAmount,
+      recipientName: state.ocrRecipientName,
+      recipientPhone: state.ocrRecipientPhone,
       notes: state.autoSelfPickup
         ? '🏃 O‘zi olib ketdi (yetkazib berish o‘chirildi -25 000)'
         : state.autoDeliveryExpenseAmount
@@ -1146,6 +1172,8 @@ export function createParcelRecordHandlers(
         amountReceived: state.amountReceived!,
         paymentMethod: state.paymentMethod!,
         autoDelivExp: state.autoDeliveryExpenseAmount,
+        recipientName: state.ocrRecipientName,
+        recipientPhone: state.ocrRecipientPhone,
         notes: state.autoSelfPickup
           ? `🏃 O‘zi olib ketdi (yetkazib berish o‘chirildi -25 000) — ${text}`
           : state.autoDeliveryExpenseAmount

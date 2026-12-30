@@ -654,6 +654,8 @@ model ParcelRecord {
   paymentMethod  ParcelRecordPaymentMethod
   paymentId      String?                   @unique
   payment        Payment?                  @relation(fields: [paymentId], references: [id], onDelete: Restrict)
+  recipientName  String?
+  recipientPhone String?
   notes          String?
   status         ParcelRecordStatus        @default(RECORDED)
   createdAt      DateTime                  @default(now())
