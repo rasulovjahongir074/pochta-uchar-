@@ -78,7 +78,6 @@ export class DailyReminderScheduler {
       if (hour >= this.autoCloseHour && this.lastAutoCloseDate !== dateKey) {
         this.lastAutoCloseDate = dateKey;
         await this.autoCloseUnclosedRegisters(now);
-        await this.sendDailyPhonesToGroups(now);
       }
 
       if (hour >= this.summaryHour && this.lastSummaryDate !== dateKey) {
